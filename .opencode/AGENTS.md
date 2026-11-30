@@ -126,13 +126,24 @@ Division of labor:
 
 Access rules:
 
-- Private repository. Fine-grained PAT (or the GitHub MCP server's OAuth),
-  scoped to this one repo with `Contents: Read and write` only.
+- **Private repository:** https://github.com/abhishek-mule/curiopuff-studio
+- **OpenCode** authenticates via the GitHub MCP server in `opencode.jsonc`
+  (browser OAuth, no PAT). OpenCode pushes only `episodes/`, `topics/`,
+  `brand/`.
+- **Arena** authenticates via its **built-in GitHub connector** — OAuth in
+  Arena's Apps settings, scoped to this repository. **No PAT is stored on
+  this machine**, so `github.env` is not needed.
+- Arena's connector scope: read/write `episodes/` only. It must not write
+  `topics/`, `brand/`, `uploader/`, or `.opencode/`.
 - No org-wide access, no admin, no workflow permissions, no secrets access.
-- Token lives in `~/.config/curiopuff/github.env` (gitignored via `*.env`),
-  never in the repo and never in `arena_handoff.md`.
-- Credentials (`youtube_*`, `meta.env`, `github.env`) are never readable,
-  writable, or printable by the agent — `opencode.jsonc` denies them.
+- Never put a token, PAT, or API key in `arena_handoff.md` or anywhere in
+  this repo.
+- Credentials (`youtube_*`, `meta.env`) are never readable, writable, or
+  printable by the agent — `opencode.jsonc` denies them.
+
+**Reviewing Arena's commits:** after a render, `git log -p episodes/` shows
+exactly what Arena wrote. A write outside `episodes/` is a scope violation —
+report it to the operator.
 
 ### `arena_result.json` — render signal, never approval
 
