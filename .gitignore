@@ -1,0 +1,25 @@
+# Secrets & credentials — never commit
+.env
+*.env
+*client_secret*.json
+*token*.json
+published_log.json
+
+# Local credential store (belt & suspenders)
+.config/curiopuff/
+
+# Render artifacts live outside the repo
+renders/
+*.mp4
+*.jpg
+*.jpeg
+*.png
+!brand/assets/**/*.png
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS
+.DS_Store

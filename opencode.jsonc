@@ -1,0 +1,25 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [".opencode/AGENTS.md"],
+  "permissions": [
+    { "action": "shell", "resource": "python3 uploader/publish.py *--dry-run*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 uploader/publish.py*", "effect": "ask" },
+    { "action": "shell", "resource": "*publish*", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "git pull*", "effect": "allow" },
+    { "action": "shell", "resource": "git commit*", "effect": "ask" },
+    { "action": "shell", "resource": "gh *", "effect": "ask" },
+    { "action": "edit", "resource": "~/.config/curiopuff/**", "effect": "deny" },
+    { "action": "read", "resource": "~/.config/curiopuff/**", "effect": "deny" }
+  ],
+  "mcp": {
+    "servers": {
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "enabled": true
+      }
+    }
+  }
+}

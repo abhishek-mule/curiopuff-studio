@@ -1,0 +1,37 @@
+{
+  "episode_id": "",
+  "status": "pending",
+  "updated_at": null,
+  "brief": null,
+  "arena": {
+    "handoff_sent_at": null,
+    "manifest": null
+  },
+  "artifacts": {
+    "video": { "path": null, "sha256": null, "bytes": null },
+    "cover": { "path": null, "sha256": null, "bytes": null },
+    "sidecar": { "path": null, "sha256": null, "bytes": null }
+  },
+  "validation": {
+    "dry_run_passed": false,
+    "dry_run_at": null,
+    "errors": []
+  },
+  "approval": {
+    "phrase": null,
+    "at": null,
+    "hashes_bound_to": null
+  },
+  "publish": {
+    "youtube": { "video_id": null, "studio_url": null, "privacy": null, "at": null },
+    "instagram": {
+      "container_id": null,
+      "creation_id": null,
+      "media_id": null,
+      "permalink": null,
+      "state": null,
+      "at": null
+    }
+  },
+  "errors": []
+}

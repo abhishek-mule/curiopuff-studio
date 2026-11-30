@@ -1,0 +1,17 @@
+{
+  "episode_id": "",
+  "status": "render_failed",
+  "rendered_at": null,
+  "drive_folder": "CurioPuff Studio / 02_Episode_Renders",
+  "artifacts": [
+    { "name": "", "drive_file_id": null, "sha256": null, "bytes": null }
+  ],
+  "duration_sec": null,
+  "resolution": "1080x1920",
+  "video_codec": "h264",
+  "audio_codec": "aac",
+  "thumbOffsetMs": null,
+  "voiceover": { "voice": null, "files": [] },
+  "warnings": [],
+  "failure_reason": null
+}

@@ -1,0 +1,54 @@
+{
+  "episode_id": "ep03_phantom_vibration",
+  "status": "sent_to_arena",
+  "updated_at": "2026-11-30T18:45:23+00:00",
+  "brief": "episodes/ep03_phantom_vibration/brief.md",
+  "arena": {
+    "handoff_sent_at": "2026-11-30T18:45:23+00:00",
+    "manifest": null
+  },
+  "artifacts": {
+    "video": {
+      "path": null,
+      "sha256": null,
+      "bytes": null
+    },
+    "cover": {
+      "path": null,
+      "sha256": null,
+      "bytes": null
+    },
+    "sidecar": {
+      "path": null,
+      "sha256": null,
+      "bytes": null
+    }
+  },
+  "validation": {
+    "dry_run_passed": false,
+    "dry_run_at": null,
+    "errors": []
+  },
+  "approval": {
+    "phrase": null,
+    "at": null,
+    "hashes_bound_to": null
+  },
+  "publish": {
+    "youtube": {
+      "video_id": null,
+      "studio_url": null,
+      "privacy": null,
+      "at": null
+    },
+    "instagram": {
+      "container_id": null,
+      "creation_id": null,
+      "media_id": null,
+      "permalink": null,
+      "state": null,
+      "at": null
+    }
+  },
+  "errors": []
+}
