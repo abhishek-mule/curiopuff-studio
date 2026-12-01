@@ -102,12 +102,19 @@ Rules enforced in `states.py`:
 
 1. Every artifact exists and its SHA-256 matches the manifest.
 2. Video is 1080x1920, H.264 video, AAC audio, 3–60 s.
-3. Studio QC report exists and `status == "PASS"`.
-4. `fact_review.json` exists with ≥1 claim.
-5. Sources are non-empty, and every source in the manifest appears in the
+3. The narration engine is allowed by `brand/voice_policy.json`. Edge-TTS is
+   blocked outright: `AutoMake/docs/voice_release_decision.md` records
+   `approved_for_publish: false`. The narration record is re-read from the
+   studio project on every check and hash-compared to the render stamp, so a
+   swapped voice cannot ride an old approval.
+4. Studio QC report exists and `status == "PASS"`.
+5. `fact_review.json` exists with ≥1 claim, accepted by a human.
+6. Sources are non-empty, and every source in the manifest appears in the
    topic sheet row for this episode.
-6. Metadata has a non-empty title, description, and tags.
-7. Title ≤ 100 (platform) and warns > 70 (brand).
+7. Metadata has a non-empty title, description, and tags.
+8. Title ≤ 100 (platform) and warns > 70 (brand).
+9. Instagram: a caption and exactly one of `thumbOffsetMs` (inside the video)
+   or `coverUrl`, checked **before** approval rather than at upload time.
 
 `gate.approve(manifest, platform, phrase, reviewer)` additionally requires:
 
@@ -167,9 +174,30 @@ Every stage is a pure function of `(manifest, inputs)`:
   `container_id`) in the manifest *before* returning, so `resume` picks up the
   existing object instead of creating a new one.
 
+## Before a render: the storyboard lint
+
+`produce` is not the first command that touches a topic. `preview` compiles the
+studio's scene plan in the studio's own interpreter — no render, no narration,
+no network — and lints the plan itself:
+
+| Check | Why it exists |
+| --- | --- |
+| `narration:template` | `deterministic_scene_plan` emits literal boilerplate ("At first glance it looks simple"). Template text means there is no story. |
+| `narration:repeat` | The fallback produces "why why your phone…". A duplicated word is a bug, not style. |
+| `narration:opener` | `STYLE.md` bans "Did you know", "Welcome back", "In this video". |
+| `pacing:scenes` | Every beat must be 1.5–3.5 s. The fallback uses 5–6 s holds. |
+| `captions:chunks` | 1–3 words per caption chunk. |
+| `mascot:count` | ≤ 2 appearances. Mascot-in-every-scene is the #1 QA pitfall. |
+| `reveal` | At least one Curiosity Reveal. |
+| `sources` | The compiled script must carry sources; otherwise the fact gate blocks later. |
+
+A blocked preview is never rendered. This is cheaper than a five-minute render
+that produces an on-brand-looking video with no story in it.
+
 ## Commands
 
 ```
+python -m pipeline preview  <episode_id>   # scene plan + cut sheet + lint, no render
 python -m pipeline produce  <episode_id>   # brief → render (studio) → validate
 python -m pipeline review   <episode_id>   # print review package + gate result
 python -m pipeline approve  <episode_id> --platform youtube --phrase "APPROVE YOUTUBE PRIVATE"
