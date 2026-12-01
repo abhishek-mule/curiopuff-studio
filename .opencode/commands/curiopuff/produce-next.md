@@ -1,72 +1,98 @@
 ---
-description: Select a topic, create brief + Arena handoff, commit to GitHub, then stop
+description: Pick the next topic, render it in the local studio, validate, then stop for review
 ---
 
-Run the first half of the CurioPuff production workflow defined in
-`.opencode/AGENTS.md`. **This command stops after committing the handoff. It
-never downloads, validates, or publishes anything.**
+Run the first half of the CurioPuff workflow in `.opencode/AGENTS.md`.
+**This command never publishes.** It ends at "go review".
 
-Requested episode: $ARGUMENTS (empty = highest-priority `pending` row in
-`topics/topics.xlsx`).
+Episode: `$1`. If empty, find the highest-priority `pending` row in
+`topics/topics.xlsx` (lowest `priority` number). If two rows tie, ask the
+operator which one. If nothing is pending, stop and say so.
 
-Steps:
+## 1. First-run guard
 
-1. **Select topic.** Lowest `priority` among `pending`, then sheet order. If
-   two tie on priority, ask which. If none qualify, stop.
-2. **First-run guard.** First live run: Episode 3 or 4 only, YouTube private
-   only, Instagram locked until the YouTube-private result is reviewed.
-3. **Required-field guard.** Refuse if `topic`, `key_points`, or `sources`
-   are empty. Never invent them.
-4. **Create brief** at `episodes/<episode_id>/brief.md` from
-   `episodes/_template/brief.md`.
-5. **Create handoff** at `episodes/<episode_id>/arena_handoff.md` with the
-   GitHub contract (files to read, render requirements, completion contract,
-   content rules). Reference the Style Bible by path — do not paste it.
-6. **Init state** `episodes/<episode_id>/state.json` from the template, status
-   `sent_to_arena`.
-7. **Update the sheet** status to `sent_to_arena`.
-8. **Commit and push to GitHub.** Commit only `episodes/<id>/`,
-   `topics/`, and `brand/` changes:
+If this is the first live episode, it must be Episode 3 and YouTube-private
+only. Say so explicitly and refuse anything else until that result is reviewed.
 
-   ```bash
-   git add episodes topics brand
-   git commit -m "arena(<episode_id>): brief + render handoff"
-   git push
-   ```
+## 2. Confirm the brief
 
-   `git push` requires operator approval — wait for it. If the remote is not
-   configured, say so and stop; do not invent a repository URL.
+The episode needs an operator-written `episodes/<id>/brief.md`. If it does not
+exist or still contains template placeholders, stop and ask the operator to
+fill it. Never invent a core message, a source, or a number.
 
-9. **Stop and print exactly:**
+## 3. Initialise the manifest
 
-   ```text
-   Handoff ready. Send it to Arena.
+```bash
+python -m pipeline init <id> --project projects/<YYYY-MM-DD>_<slug>
+```
 
-   Episode:  <episode_id>
-   Commit:   <short sha>
-   Handoff:  episodes/<episode_id>/arena_handoff.md
+The slug comes from the working title. `init` reads the topic sheet; it refuses
+a row with no topic or no sources.
 
-   Tell Arena to read episodes/<episode_id>/arena_handoff.md via its GitHub
-   connector, render, upload artifacts to
-   CurioPuff Studio / 02_Episode_Renders, and write back
-   episodes/<episode_id>/arena_result.json.
+If the manifest already exists, skip `init` — do not recreate it.
 
-   When Arena reports done, run:
-   opencode run "/curiopuff/check-arena <episode_id>"
-   ```
+## 4. Preview the plan — before spending a render
 
-Do **not** proceed to download, validation, or publishing. Do **not** treat an
-Arena `arena_result.json` as approval — only an exact approval phrase does.
+```bash
+python -m pipeline preview <id>
+```
 
-Current sheet status:
+This compiles the scene plan without rendering and prints the cut sheet:
+start/end times, narration, captions, visuals, then a lint.
 
-!`python3 - <<'PY'
-import openpyxl, pathlib
-p = pathlib.Path("topics/topics.xlsx")
-if not p.exists():
-    print("topics/topics.xlsx not found")
-else:
-    ws = openpyxl.load_workbook(p, read_only=True).active
-    for row in ws.iter_rows(values_only=True):
-        print(" | ".join("" if c is None else str(c) for c in row))
-PY`
+**If the preview is BLOCKED, stop.** Do not render. The usual cause is that the
+topic is not in the studio's curated planner list, so it fell back to
+`deterministic_scene_plan` — generic template lines, 5–6 s scenes, and no
+sources. Show the operator the cut sheet and the failing checks. A topic-
+specific scene plan has to exist before this episode is rendered.
+
+A passing preview means the plan has no template boilerplate, 1.5–3.5 s beats,
+1–3 word caption chunks, ≤2 mascot scenes, a Curiosity Reveal, and sources.
+
+## 5. Render
+
+```bash
+python -m pipeline produce <id>
+```
+
+This drives `AutoMake`:
+
+```bash
+python -m curiopuff make-video --topic "<topic>" --project projects/<slug> --json
+```
+
+Then it stamps every artifact's SHA-256, reads the studio QC report, and runs
+the offline gate. It stops on the first blocking check and writes the reason to
+the manifest.
+
+On failure: print the failing check ids with their details, the tail of
+`episodes/<id>/studio.log`, and stop. Do not retry blindly.
+
+## 5. Surface the facts
+
+```bash
+python -m pipeline facts <id>
+```
+
+Print **every claim** with its risk level, caption, and whether a source is
+needed, plus the episode's source list. Do not summarise them away.
+
+Then stop and say:
+
+```text
+The render is validated. Read the claims above and the brief, then:
+
+  python -m pipeline facts <id> --accept     # if the claims are right
+  python -m pipeline reject <id> --phrase REVISE --reason "..."   # if not
+
+Then: /curiopuff/review <id>
+```
+
+Do not accept facts on the operator's behalf. Accepting is a human attestation
+that every claim matches a source.
+
+## Hard rules
+
+- Never publish, upload, or touch credentials.
+- Never edit `episode.json`, an artifact, or its hash by hand.
+- If the render fails, preserve the log and the manifest. Report the exact error.

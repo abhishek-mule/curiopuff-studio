@@ -1,3 +1,10 @@
+> **SUPERSEDED — do not act on this file.** Rendering moved to the local
+> AutoMake studio; the Arena-over-GitHub handoff is retired. This file is kept
+> for history only. The live workflow is `python -m pipeline` (see
+> `.opencode/AGENTS.md`). Nothing reads this document.
+
+---
+
 # Arena Render Handoff — ep03_phantom_vibration
 
 **Channel:** private GitHub repository `curiopuff-studio` (Arena GitHub connector).

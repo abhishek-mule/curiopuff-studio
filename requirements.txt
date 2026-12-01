@@ -1,0 +1,16 @@
+# Publish + sheet dependencies.
+#
+# Nothing here is needed for `validate`, `review`, `status`, `doctor`, or any
+# dry run — those are stdlib only. These are for real publishes and the topic
+# sheet.
+
+# Topic sheet (topics.xlsx)
+openpyxl>=3.1
+
+# YouTube publish (pipeline/adapters/youtube.py)
+google-api-python-client>=2.100
+google-auth>=2.0
+google-auth-httplib2>=0.1
+google-auth-oauthlib>=1.2
+
+# Instagram publish uses urllib from the stdlib on purpose: no requests needed.

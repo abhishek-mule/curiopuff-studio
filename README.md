@@ -1,144 +1,183 @@
 # CurioPuff Studio
 
-OpenCode-orchestrated episode production: **OpenCode prepares and coordinates,
-Arena AI creates, your local machine validates and publishes, and you approve
-before anything goes live.**
+Local-first episode production. One topic in, one gated, human-approved
+publish out.
 
 ```text
-topics.xlsx → /curiopuff/produce-next → brief → Arena render → Drive download
-    → local dry-run → YOUR REVIEW → exact approval phrase → publish.py
-    → YouTube private + Instagram Reel → audit log + sheet status
+topics.xlsx → brief → AutoMake render → hard gate → YOUR REVIEW
+            → exact approval phrase → dry-run → typed PUBLISH
+            → YouTube private / Instagram Reel → manifest + ledger
 ```
+
+Rendering happens locally in the **AutoMake** studio (voice, render and QC all
+live there). This repo is the orchestrator and the trust layer: it decides what
+happens next and whether it is allowed to happen.
+
+## Why it looks like this
+
+There used to be four half-pipelines, two conflicting QC definitions, and three
+places that recorded an approval. The failure mode that mattered: an approval
+could outlive the render it referred to.
+
+Now there is **one manifest per episode**, and an approval is bound to the
+SHA-256 of the video. Re-render one frame and every approval for that episode is
+void. Not "should be" — structurally cannot be otherwise.
 
 ## Layout
 
 | Path | Role |
 | --- | --- |
-| `.opencode/AGENTS.md` | Orchestrator rules (non-negotiable safety contract) |
-| `.opencode/commands/curiopuff/` | `produce-next`, `validate`, `publish`, `status`, `retry-instagram` |
-| `brand/curiopuff_style_bible.md` | Versioned creative rules sent to Arena by path |
-| `brand/assets/` | Mascot PNG + expression references |
-| `topics/topics.xlsx` | Topic intake (`topics/schema.md` documents it) |
-| `episodes/<id>/` | `brief.md`, `state.json` (resume point), `arena_handoff.md` |
-| `uploader/publish.py` | Validation, approval gate, upload, audit log |
-| `~/.config/curiopuff/` | Credentials (0600, never in git, never sent to Arena) |
+| `.opencode/AGENTS.md` | Operating rules — the safety contract |
+| `.opencode/commands/curiopuff/` | `produce-next`, `review`, `approve`, `publish`, `status`, `retry-instagram`, `doctor` |
+| `pipeline/` | Control + trust plane (stdlib only) |
+| `brand/curiopuff_style_bible.md` | v2, transcribed from the studio's `lib.js` and `STYLE.md` |
+| `topics/topics.xlsx` | Topic intake queue |
+| `episodes/<id>/episode.json` | **The manifest** — the single source of truth |
+| `state/ledger.jsonl` | Append-only audit trail (gitignored) |
+| `tests/` | Hermetic suite, no network, no real credentials |
+
+### The pipeline package
+
+| Module | Job |
+| --- | --- |
+| `core.py` | paths, hashing, atomic JSON |
+| `manifest.py` | the episode document, approvals bound to bytes |
+| `states.py` | the only legal state transitions |
+| `gate.py` | pure, offline validation — allowed to say no |
+| `ledger.py` | append-only events with idempotency keys |
+| `media.py` | ffprobe facts (resolution, codecs, duration, fps) |
+| `storyboard.py` | lint the scene plan **before** rendering it |
+| `voice.py` | narration release policy (blocks Edge-TTS) |
+| `sheet.py` | topic sheet read + status write-back |
+| `brand.py` | brand-drift check against the studio's real palette |
+| `adapters/studio.py` | invokes `AutoMake` and stamps artifacts |
+| `adapters/youtube.py` | private-only upload |
+| `adapters/instagram.py` | Reels container lifecycle + resume |
 
 ## Setup
 
 ```bash
-python3 scripts/init_topics.py                      # creates topics/topics.xlsx (idempotent)
-python3 -m pip install -r uploader/requirements.txt # only needed for real publishes
+python3 -m pip install -r requirements.txt   # openpyxl; Google libs for publishing
+python3 -m pipeline doctor                  # environment, studio, brand drift
 ```
 
-Credentials (real publish only):
+Credentials — only needed for a real publish, never in git, always 0600:
 
 ```text
-~/.config/curiopuff/youtube_client_secret.json   # OAuth client, 0600
-~/.config/curiopuff/youtube_token.json           # created on first OAuth flow, 0600
-~/.config/curiopuff/meta.env                     # IG_USER_ID=... / META_ACCESS_TOKEN=..., 0600
+~/.config/curiopuff/youtube_client_secret.json   # OAuth client (Desktop app)
+~/.config/curiopuff/youtube_token.json           # written by `pipeline auth youtube`
+~/.config/curiopuff/meta.env                     # IG_USER_ID=... / META_ACCESS_TOKEN=...
 ```
-
-The 11-expression mascot set is already in `brand/assets/mascot/` (see
-`brand/assets/README.md` for the usage table).
 
 ## Daily loop
 
-The handoff travels over a **private GitHub repo**, not manual paste:
+```bash
+opencode run "/curiopuff/produce-next"        # init → render → validate, stops
+opencode run "/curiopuff/review ep03_phantom_vibration"
+opencode run "/curiopuff/approve ep03_phantom_vibration APPROVE YOUTUBE PRIVATE"
+opencode run "/curiopuff/publish ep03_phantom_vibration youtube"
+opencode run "/curiopuff/status"
+```
+
+Or directly:
 
 ```bash
-opencode run "/curiopuff/produce-next"            # brief + handoff + commit, then STOPS
-# tell Arena to read episodes/<id>/arena_handoff.md via its GitHub connector;
-# Arena renders, uploads to Drive, writes back arena_result.json
-
-opencode run "/curiopuff/check-arena ep03_phantom_vibration"  # verify + download + dry-run
-opencode run "/curiopuff/publish ep03_phantom_vibration"       # only after the exact phrase
-opencode run "/curiopuff/status"                              # anywhere in the loop
-opencode run "/curiopuff/retry-instagram ep03_phantom_vibration"
+python -m pipeline init     ep03_phantom_vibration --project projects/2026-12-01_phantom-vibration
+python -m pipeline preview  ep03_phantom_vibration            # cut sheet + lint, no render
+python -m pipeline produce  ep03_phantom_vibration
+python -m pipeline facts    ep03_phantom_vibration            # read every claim
+python -m pipeline facts    ep03_phantom_vibration --accept   # human attestation
+python -m pipeline review   ep03_phantom_vibration            # gate + package
+python -m pipeline approve  ep03_phantom_vibration --phrase "APPROVE YOUTUBE PRIVATE"
+python -m pipeline publish  ep03_phantom_vibration --platform youtube --dry-run
+python -m pipeline publish  ep03_phantom_vibration --platform youtube
 ```
+
+## State machine
 
 ```text
-produce-next → GitHub commit → Arena renders → arena_result.json → GitHub
-             → check-arena (pull, verify hashes, download from Drive, dry-run)
-             → YOUR REVIEW → approval phrase → publish
+planned → briefed → rendering → rendered → validated → review_ready
+        → approved → published
+
+any state → blocked | failed   (needs a written reason; resumes explicitly)
 ```
 
-**GitHub carries** text (briefs, handoffs, `state.json`, `arena_result.json`,
-style rules). **Drive carries** binaries (MP4, cover JPG, voiceover).
+`produce` never publishes. `publish` never renders.
 
-The run stops here, having made **zero** external publishes:
+## What the gate enforces
 
-```text
-RESULT: PASSED — ready for review
-Please review:
-~/CurioPuff/renders/ep03_phantom_vibration.mp4
-~/CurioPuff/renders/ep03_phantom_vibration_cover.jpg
-Reply with:
-APPROVE YOUTUBE PRIVATE | APPROVE INSTAGRAM | APPROVE BOTH | REJECT | REVISE
+Offline, pure, no bypass flag:
+
+1. Every artifact exists, is non-empty, and matches its recorded SHA-256.
+2. 1080×1920, H.264 video, AAC audio, both streams present, 3–60 s.
+3. The narration engine is allowed by `brand/voice_policy.json`. Edge-TTS is
+   blocked outright — the studio's own release decision says
+   `approved_for_publish: false`.
+4. Studio QC report says `PASS`.
+5. A human has accepted the fact review claims.
+6. Sources exist and every source is on the topic sheet row.
+7. Title, description and tags are present; title ≤ 100 (warn > 70).
+8. Optional per-episode rules: banned phrases absent, required phrases present.
+9. Instagram approval additionally requires a caption and exactly one of
+   `thumbOffsetMs` (inside the video) or `coverUrl`.
+
+Then approval additionally requires the exact phrase, and Instagram additionally
+requires a prior YouTube-private publish.
+
+## Before a render
+
+```bash
+python -m pipeline preview <id>
 ```
 
-### GitHub access model
+Compiles the studio's scene plan without rendering, then lints it: template
+boilerplate, duplicated words, 1.5–3.5 s beats, 1–3 word captions, ≤2 mascot
+scenes, a Curiosity Reveal, and sources in the script.
 
-| System | GitHub access | Purpose | Credential |
-|---|---|---|---|
-| OpenCode | Read/write `episodes/`, `topics/`, `brand/` | Briefs, state, read Arena result | GitHub MCP server (browser OAuth) |
-| Arena | Read/write `episodes/` only | Read handoff, write `arena_result.json` | **Arena's built-in GitHub connector** |
-| You | Full control | Review diffs, approve merges, manage secrets | — |
+The studio's fallback planner fails this lint by design — it produces lines like
+"At first glance it looks simple" and a literal "why why". A blocked preview is
+never rendered.
 
-**Arena side — built-in connector, no PAT on this machine.** Connect the
-GitHub app to Arena from its Apps settings, authorize your GitHub account, and
-point it at the private `curiopuff-studio` repo. Auth lives in Arena's OAuth
-flow; nothing secret is stored here. Scope it to this repository only.
+## Safety properties
 
-**OpenCode side — MCP server, also OAuth.** Configured in `opencode.jsonc`
-under `mcp.servers.github` (`https://api.githubcopilot.com/mcp/`). On first
-use you'll be prompted to sign in through the browser — do that rather than
-minting a PAT. If you ever must use a PAT instead, make it fine-grained,
-scoped to this one private repo with `Contents: Read and write` only, and
-store it at `~/.config/curiopuff/github.env` (gitignored).
+- Dry run makes **zero** network calls and needs no approval.
+- `yes` / `ok` / "looks good" are refused; only the five exact phrases work.
+- An approval is void the moment the video **or the metadata** changes hash.
+- Publishing the same `{episode, platform, hash}` twice is impossible: the
+  ledger's idempotency key can only be written once.
+- Instagram writes the container to the manifest before polling, so a retry
+  resumes by container id instead of re-uploading the MP4.
+- YouTube uploads `private`; there is no code path to `public` in the adapter.
+- Credentials are only ever *stat*-ed by `doctor`, never read or printed.
+- `state/`, renders, logs and credentials are gitignored.
 
-Never give either system: org-wide access, admin, workflow permissions, or
-access to secrets / publishing credentials.
+## Brand drift
 
-Repo: https://github.com/abhishek-mule/curiopuff-studio (private)
+`python -m pipeline doctor` compares the Style Bible's hex values against
+`export const C` in the studio's `lib.js`. A colour in the bible that the
+studio does not own is reported as drift. The studio always wins.
 
-Arena's `render_complete` means the render finished. **It never means
-approved** — only your exact phrase does that.
+This exists because an earlier revision of the bible invented an entire
+palette. A render built on it would have been off-brand.
 
-### Least-privilege checklist for Arena's connector
+## Tests
 
-When you connect it, confirm Arena can:
+```bash
+python3 -m pytest tests -q
+```
 
-- ✅ read and write `episodes/` (read handoff, write `arena_result.json`)
-- ❌ write `topics/` — the sheet is yours alone
-- ❌ write `brand/` — the Style Bible and mascot set are frozen
-- ❌ write `uploader/`, `.opencode/`, `opencode.jsonc`
-- ❌ see secrets (there are none in this repo by construction)
-
-If Arena's connector grants repo-wide write and you can't narrow it, keep
-the repo private and review diffs after each of Arena's commits —
-`git log -p episodes/` shows exactly what it touched.
-
-## Safety properties (enforced in `publish.py`, not just by prompt)
-
-- `--dry-run` makes **zero** network calls and never needs an approval phrase.
-- Publishing requires an exact approval phrase; `yes`/`ok` are refused (exit 2).
-- The phrase must authorize the requested destination
-  (`APPROVE INSTAGRAM` cannot publish to YouTube).
-- A real publish needs a typed `PUBLISH` confirmation (or `--confirm PUBLISH`
-  when non-interactive).
-- YouTube is always uploaded `private`; public needs separate approval.
-- Duplicate publishes are refused unless `--force` **and** `--force-reason`
-  are both given; both are recorded in the audit log.
-- Instagram container state is preserved: retries query the existing container
-  and never re-upload the MP4 (`--fresh-ig-container` is the explicit override).
-- Validation catches wrong resolution/codec, out-of-window duration,
-  out-of-range `thumbOffsetMs`, empty metadata, hashtag problems, and any
-  sidecar source not present in the topic sheet.
-- Approval is bound to the artifact SHA-256; changed files void it.
-- `published_log.json`, credentials, and renders are gitignored.
+55 tests, hermetic: synthetic 1080×1920 media, a fake studio root, a temp topic
+sheet, and a temp ledger. No network, no real credentials, no writes outside
+`tmp`.
 
 ## First live run
 
-Episode 2 or 3 only, YouTube **private** only. Instagram unlocks after the
-YouTube-private result is reviewed. Making the video public is a separate,
-later approval.
+Episode 3 only (`ep03_phantom_vibration`), YouTube private only. Instagram stays
+locked until that result has been reviewed. Public is a separate, later
+approval.
+
+## Legacy
+
+The Arena-over-GitHub handoff and the old `uploader/publish.py` are retired.
+Rendering is local now. `episodes/*/arena_handoff.md` is kept for history and is
+not read by anything.

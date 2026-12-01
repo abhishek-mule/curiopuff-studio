@@ -1,0 +1,121 @@
+{
+  "schema": "curiopuff.episode/2",
+  "episode_id": "ep03_phantom_vibration",
+  "created_at": "2026-12-01T18:09:17+00:00",
+  "updated_at": "2026-12-01T18:09:17+00:00",
+  "topic": "Why your phone can seem to vibrate when it did not",
+  "working_title": "Why Your Phone 'Vibrates' When Nothing Happened",
+  "key_points": [
+    "Some people experience phantom vibration or ringing sensations from their phone",
+    "a study of 383 medical students in South India found 44.9% reported phantom vibration or ringing",
+    "the finding describes that specific student sample and does not prove the same rate applies to everyone",
+    "higher smartphone use was associated with phantom sensations in that study"
+  ],
+  "sources": [
+    "https://pubmed.ncbi.nlm.nih.gov/36445195/"
+  ],
+  "duration_target": "25-45s",
+  "state": "briefed",
+  "state_reason": null,
+  "resume_state": null,
+  "studio": {
+    "root": null,
+    "project": "projects/2026-12-01_phantom-vibration",
+    "planner": null,
+    "pipeline_report": null
+  },
+  "artifacts": {},
+  "gates": {
+    "qc": {
+      "passed": false,
+      "at": null,
+      "report_sha256": null
+    },
+    "fact_review": {
+      "passed": false,
+      "at": null,
+      "claims_sha256": null,
+      "reviewer": null
+    },
+    "human_review": {
+      "passed": false,
+      "at": null
+    }
+  },
+  "approvals": {
+    "youtube": null,
+    "instagram": null
+  },
+  "publishes": {
+    "youtube": null,
+    "instagram": null
+  },
+  "history": [
+    {
+      "at": "2026-12-01T18:09:17+00:00",
+      "from": null,
+      "to": "planned",
+      "reason": "manifest created"
+    },
+    {
+      "at": "2026-12-01T18:09:17+00:00",
+      "from": "planned",
+      "to": "briefed",
+      "reason": "migrated from legacy state.json"
+    }
+  ],
+  "legacy_state": {
+    "episode_id": "ep03_phantom_vibration",
+    "status": "brief_ready",
+    "updated_at": "2026-12-01T18:08:55+00:00",
+    "brief": "episodes/ep03_phantom_vibration/brief.md",
+    "arena": {
+      "handoff_sent_at": "2026-12-01T18:08:55+00:00",
+      "manifest": null
+    },
+    "artifacts": {
+      "video": {
+        "path": null,
+        "sha256": null,
+        "bytes": null
+      },
+      "cover": {
+        "path": null,
+        "sha256": null,
+        "bytes": null
+      },
+      "sidecar": {
+        "path": null,
+        "sha256": null,
+        "bytes": null
+      }
+    },
+    "validation": {
+      "dry_run_passed": false,
+      "dry_run_at": null,
+      "errors": []
+    },
+    "approval": {
+      "phrase": null,
+      "at": null,
+      "hashes_bound_to": null
+    },
+    "publish": {
+      "youtube": {
+        "video_id": null,
+        "studio_url": null,
+        "privacy": null,
+        "at": null
+      },
+      "instagram": {
+        "container_id": null,
+        "creation_id": null,
+        "media_id": null,
+        "permalink": null,
+        "state": null,
+        "at": null
+      }
+    },
+    "errors": []
+  }
+}

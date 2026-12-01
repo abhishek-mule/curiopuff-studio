@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "source": [
+    "AutoMake/docs/voice_release_decision.md",
+    "AutoMake/docs/voice_license_policy.md"
+  ],
+  "allowed_engines": ["kokoro", "fish"],
+  "blocked_engines": ["edge-tts", "edge_tts", "edge", "voicestudio"],
+  "blocked_voice_patterns": ["neural", "jenny"],
+  "blocked_licenses": ["under_review", "unknown", "proprietary-unverified"],
+  "notes": [
+    "Edge-TTS en-US-JennyNeural: approved_for_publish=false, upload_status=blocked, commercial use under_review, risk HIGH. Never publishable.",
+    "Kokoro: Apache-2.0, local, the preferred voice (docs/voice_license_policy.md).",
+    "Fish Audio: the studio's primary when FISH_TTS_KEY is set, but its commercial terms are not documented in the studio's voice policy. The pipeline allows the engine and warns when no license is recorded; record it before monetizing.",
+    "VoiceStudio: disabled and license-gated; treated as blocked."
+  ]
+}

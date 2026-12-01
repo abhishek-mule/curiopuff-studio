@@ -27,9 +27,10 @@ phone, so the hook is universally relatable. No psychology background assumed.
 
 ## Core message
 
-Your brain can predict and misfire a phone notification you've received
-thousands of times — and in one specific study, that experience was common
-among the students surveyed.
+Some people feel their phone vibrate when it did not. In one study of 383
+medical students in South India, 44.9% reported phantom vibration *or* ringing.
+That is an association in one sample — not a proven mechanism and not a
+population rate.
 
 ## Key points
 
@@ -65,31 +66,65 @@ Required precision on the numbers:
 - Never say "44.9% of people" or "half of everyone". Always attach
   "in one study of 383 medical students in South India".
 
+### Other prevalence figures
+
+No number may be borrowed from a different study and attributed to
+`PMID 36445195`. If a script ever needs another figure, it must carry its own
+source on the manifest and in the description:
+
+| Figure | Study | May be attributed to 36445195? |
+| --- | --- | --- |
+| 44.9% PVS/PRS · 27.9% PV · 21.2% PRS | 383 medical students, Puducherry, India (`PMID 36445195`) | yes |
+| ~89% of undergraduates | Drouin et al. (2012) | **no** — cite Drouin |
+| ~68% of medical staff | Rothberg et al. (2010, BMJ) | **no** — cite Rothberg |
+
+The current brief uses only the 36445195 figures. Do not add the others without
+adding their sources to `topics/topics.xlsx` and the manifest first.
+
 ## Narration style
 
-Per `brand/curiopuff_style_bible.md` §5: second person, present tense, ~150
+Per `brand/curiopuff_style_bible.md` §4: second person, present tense, ~150
 wpm, one idea per sentence, no filler, no hype words. Preferred phrasing:
 "some people", "in one study", "your brain". Banned: "mind-blowing",
 "everyone experiences this", "half of all people".
 
 ## Visual style rules
 
-Per `brand/curiopuff_style_bible.md` §2: 1080x1920, palette only from the
-bible (`#FFF7E8`, `#FF8A3D`, `#2EC4B6`, `#1F2430`, `#FFD166`), one sans-serif
-family, safe margins (bottom 300px kept clear of text), cut every 2–4s.
+Per `brand/curiopuff_style_bible.md` §1–§5 (transcribed from the studio's own
+`lib.js` and `STYLE.md`):
 
-## Mascot expression guidance
+- 1080×1920, 30 fps, 25–45 s.
+- Palette **only** from canon: Deep Purple `#241044`, Bright Purple `#7C4DFF`,
+  Soft White `#F8F7FC`, Pure White `#FFFFFF`, Ink `#211A2E`, Curiosity Lime
+  `#D5FF55` (lime only for the surprising fact / reveal insight / antenna
+  spark — never decoration).
+- Typography: **Inter Black**, one family, oversized, kinetic.
+- Keep key action above `y = 1250`; lower-third captions sit near `y = 1430`.
+- A new visual beat every 1.5–3.5 s. Never a static hold.
+- Include **at least one Curiosity Reveal** (setup → purple wipe → white
+  answer → lime flash).
 
-Per `brand/curiopuff_style_bible.md` §3, using files from
-`brand/assets/mascot/`:
+The brain-prediction loop is a **visual metaphor**: a pocket, a fabric brush,
+a muscle twitch, a prediction circle that fires early. It may be drawn, but the
+narration must not assert it as a proven mechanism.
 
-| Beat | Expression file | Suggested visual |
+## Mascot guidance
+
+Per `brand/curiopuff_style_bible.md` §2 and §7: the mascot is a **signature
+stamp, not a narrator** — at most **two** brief appearances, ~5% of runtime.
+Rendering CurioPuff into every scene is the studio's #1 QA pitfall.
+
+For this episode:
+
+| Beat | Mascot | Notes |
 | --- | --- | --- |
-| Hook (0–3s) | `02_curious.png` | Mascot pats a pocket; phone buzzes with nothing there |
-| Setup (3–15s) | `11_neutral.png` | Phone shown silent, screen off, no notification |
-| Core (15–45s) | `04_shocked.png` (single strong use) → `05_thinking.png` | "44.9%" number card; mascot tilts, ears up |
-| Evidence (45–55s) | `11_neutral.png` | On-screen citation `[PubMed 36445195]` |
-| Outro (last 2–3s) | `10_wink.png` | Caveat line + CurioPuff sign-off |
+| Hook (0–3 s) | one brief `curious` peek | Pat a pocket; phone stays silent. ≤1.5 s on screen. |
+| Core (15–45 s) | **none** | The 44.9% number card and the metaphor carry the beat. |
+| Outro (last 2–3 s) | one `aha`/`peek` sign-off | Lands with the caveat line. |
+
+Still expressions for the **cover only** come from `brand/assets/mascot/`
+(`02_curious.png`, `04_shocked.png`); they are not animation frames and must
+not be composited into every scene.
 
 ## Required on-screen text
 
@@ -104,12 +139,12 @@ Per `brand/curiopuff_style_bible.md` §3, using files from
 
 Mascot face mid-reaction (surprise/curiosity), one hand on a pocket or holding
 a phone, hook text visible and legible at 120px wide. Cover must not display
-`44.9%` without the study qualifier. Cover-frame guidance per Style Bible §8;
+`44.9%` without the study qualifier. Cover-frame guidance per Style Bible §7;
 `thumbOffsetMs` lands inside the hook/evidence beat, not the outro.
 
 ## YouTube title rules
 
-≤ 70 chars, front-load the hook, no ALL CAPS, no clickbait. See bible §7.
+≤ 70 chars, front-load the hook, no ALL CAPS, no clickbait. See bible §10.
 Working title is 44 chars: `Why Your Phone 'Vibrates' When Nothing Happened`.
 
 ## YouTube description rules
@@ -122,19 +157,19 @@ https://pubmed.ncbi.nlm.nih.gov/36445195/
 ```
 
 `#Shorts` only if the final render is genuinely Shorts-shaped (≤60s vertical).
-See bible §7.
+See bible §10.
 
 ## Instagram caption rules
 
 Hook sentence first (it truncates), then 2–4 short sentences, blank line, then
 hashtags. Max 2 emoji. The sample qualifier must appear before the number.
-See bible §7.
+See bible §10.
 
 ## Hashtag rules
 
 5–8 hashtags, never more than 15, mix of topic and niche tags. Suggested
 candidates for Arena to choose from: `#psychology` `#brain` `#science`
-`#yourbrain` `#phone` `#phantomvibration` `#curiopuff`. See bible §7.
+`#yourbrain` `#phone` `#phantomvibration` `#curiopuff`. See bible §10.
 
 ## Forbidden claims
 

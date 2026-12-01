@@ -1,46 +1,68 @@
 ---
-description: Publish an approved CurioPuff episode (requires exact approval phrase)
+description: Dry-run the payload, then publish after a typed PUBLISH confirmation
 ---
 
-Publish episode `$1` using the local uploader.
+Episode: `$1` (required). Platform: `$2` — `youtube` or `instagram`
+(if omitted on a first run, use `youtube` and say why).
 
-Preconditions — stop and report if any fail:
-
-1. `python3 uploader/publish.py $1 --dry-run` passes.
-2. The operator has supplied an exact approval phrase for this episode:
-   `APPROVE YOUTUBE PRIVATE`, `APPROVE INSTAGRAM`, or `APPROVE BOTH`.
-   A plain "yes"/"ok" is NOT approval — ask for the exact phrase.
-3. The approval's file hashes match the current artifacts (if the MP4, cover,
-   or sidecar changed since the dry-run, re-run the dry-run and re-ask).
-
-Then run, mapping the phrase to `--destination`:
+**Never run this without an existing approval.** Check first:
 
 ```bash
-python3 uploader/publish.py $1 --destination youtube \
-  --approval "APPROVE YOUTUBE PRIVATE"
+python -m pipeline status $1
 ```
+
+The state must be `approved`, and `approved` must list the platform.
+
+## 1. Dry run (always, no exceptions)
 
 ```bash
-python3 uploader/publish.py $1 --destination instagram \
-  --approval "APPROVE INSTAGRAM"
+python -m pipeline publish $1 --platform <platform> --dry-run
 ```
+
+This prints the exact request body and the approval status. Zero network calls.
+Show the payload to the operator in full: title, description, tags, privacy,
+caption, cover.
+
+If the approval is not valid, stop. If the gate blocks, stop and show the
+blocking checks.
+
+## 2. Confirm
+
+Ask the operator to confirm the real upload. Then run:
 
 ```bash
-python3 uploader/publish.py $1 --destination both \
-  --approval "APPROVE BOTH"
+python -m pipeline publish $1 --platform <platform>
 ```
 
-Rules:
+It will prompt for the literal word `PUBLISH`. That prompt is not a formality —
+anything else aborts before any network call. (For unattended runs the CLI also
+accepts `--confirm PUBLISH`, which is ledgered as a flag confirmation.)
 
-- Never add `--force` / `--force-reason` unless the operator explicitly asks
-  to re-publish an already-published destination, and quote their reason.
-- Never change YouTube privacy from `private`. Public needs separate approval.
-- The uploader requires its own interactive `PUBLISH` confirmation (or
-  `--confirm PUBLISH` when the operator has explicitly pre-confirmed
-  non-interactively). Do not bypass it.
-- On failure: show the exact error, preserve state, and give the recovery
-  command (`/curiopuff/retry-instagram $1` for Instagram). Never silently retry.
+The command refuses when:
 
-After a successful publish, report: YouTube video ID + Studio URL + privacy
-status, Instagram media ID + permalink, and the audit record location
-(`uploader/published_log.json`). Confirm the topic sheet status was updated.
+- the state is not `approved`,
+- the approval is bound to different bytes (re-render or metadata edit),
+- a ledger entry already records this exact `{episode, platform, hash}`,
+- Instagram is requested before a YouTube-private publish exists.
+
+## 3. Report
+
+YouTube — print the video id, the Studio URL, and:
+
+```text
+Privacy: private. Making it public requires a separate, later approval.
+```
+
+Instagram — print the media id and the permalink.
+
+Then print `python -m pipeline status $1` so the operator sees the new state.
+
+## Hard rules
+
+- YouTube always uploads **private**. There is no code path to `public` here.
+- Never delete, re-upload, or "fix" an existing upload from this command.
+- Never use `--force` to work around a duplicate. If it is genuinely needed,
+  require `--force-reason` and repeat the reason back to the operator.
+- Never create a second Instagram container while a valid one exists.
+- On failure: preserve state, show the exact error, recommend the retry
+  command. Do not silently retry.

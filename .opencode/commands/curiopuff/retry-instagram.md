@@ -1,29 +1,42 @@
 ---
-description: Resume a failed Instagram publish without re-uploading the MP4
+description: Resume an interrupted Instagram publish without creating a second container
 ---
 
-Resume the Instagram publish for episode `$1`.
+Episode: `$1` (required).
 
-1. Read `episodes/$1/state.json` and the latest record for `$1` in
-   `uploader/published_log.json`. Report the container state
-   (`IN_PROGRESS` / `FINISHED` / `PUBLISHED` / `ERROR` / `EXPIRED`).
-2. If the container is already `PUBLISHED`, stop — do not create a new
-   container. Report the existing media ID and permalink.
-3. Confirm the operator still wants to resume. This is a publish action, so
-   require the exact approval phrase `APPROVE INSTAGRAM` (or `APPROVE BOTH`)
-   for this episode, bound to the current file hashes.
-4. Re-run the dry-run first; it must pass.
-5. Resume with the uploader (it queries the existing container first and
-   never re-uploads while a valid one exists):
+Use this only after an Instagram publish failed or timed out mid-way. **It must
+never re-upload the MP4 while a valid container exists.**
 
-   ```bash
-   python3 uploader/publish.py $1 --destination instagram \
-     --approval "APPROVE INSTAGRAM"
-   ```
+## 1. Look at the existing container
 
-   Only if the container is `ERROR`/`EXPIRED`, and only on the operator's
-   explicit request, add `--fresh-ig-container` and say so out loud.
+```bash
+python -m pipeline status $1
+```
 
-6. Report the outcome: media ID, permalink, audit record, topic-sheet status.
-   On failure again, preserve state and show the exact error — never silently
-   retry, never create a duplicate container.
+The Instagram row shows `container_id`, `state`, and `at`. If no container is
+recorded, the previous run failed before Meta accepted the upload — a normal
+publish is fine.
+
+## 2. Resume
+
+```bash
+python -m pipeline publish $1 --platform instagram
+```
+
+The adapter checks the stored `container_id` first:
+
+- `FINISHED` → it publishes that container immediately.
+- `IN_PROGRESS` → it polls the existing container.
+- `ERROR` / `EXPIRED` → it refuses and preserves state, so the operator can
+  decide. Only then, with explicit approval, use `--fresh-ig-container`.
+
+Do **not** reach for `--fresh-ig-container` as a first move. It exists for the
+case where Meta itself invalidated the container, not for impatience.
+
+## 3. If it still fails
+
+- Print the exact Meta error and the container id.
+- Confirm the approval is still valid (same video hash, same metadata hash).
+- Stop. Preserve the container. Recommend the next action.
+- Never loop the retry automatically — each attempt is a network side effect
+  and belongs in the ledger.

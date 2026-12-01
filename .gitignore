@@ -8,6 +8,11 @@ published_log.json
 # Local credential store (belt & suspenders)
 .config/curiopuff/
 
+# Audit ledger and render logs — local by policy, not in git
+state/
+episodes/*/studio.log
+episodes/*/storyboard.json
+
 # Render artifacts live outside the repo
 renders/
 *.mp4
@@ -20,6 +25,7 @@ renders/
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
 
 # OS
 .DS_Store

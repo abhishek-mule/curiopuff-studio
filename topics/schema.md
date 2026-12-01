@@ -5,41 +5,50 @@ Source of truth: `topics/topics.xlsx` (sheet name: `topics`).
 One row per episode. Never delete a row — set `status` to `failed` or
 `archived` instead.
 
+The sheet is the **intake queue**, not the record of what happened. The record
+is `episodes/<episode_id>/episode.json` plus `state/ledger.jsonl`. The pipeline
+writes `status` back into this sheet as a convenience; it never reads state from
+it.
+
 | Column | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `episode_id` | text | yes | Stable ID, e.g. `ep03_why_ice_floats`. Primary key. |
+| `episode_id` | text | yes | Stable ID, e.g. `ep03_phantom_vibration`. Primary key. |
 | `topic` | text | yes | The subject in one line. |
 | `working_title` | text | yes | Provisional YouTube title, ≤ 70 chars. |
-| `key_points` | text | yes | 2–4 points, separated by `;`. |
+| `key_points` | text | yes | 2–4 points, separated by `;` or newlines. |
 | `sources` | text | yes | One URL per line, or `;`-separated. Every claim must map to one. |
 | `status` | enum | yes | See below. |
 | `priority` | int | yes | Lower number = higher priority. `1` is top. |
-| `notes` | text | no | Operator notes, revision requests, Arena feedback. |
+| `notes` | text | no | Operator notes, revision requests, block reasons. |
 
 ## Status values
 
-| Status | Meaning |
+Written by `python -m pipeline`, never by hand.
+
+| Status | Source of truth |
 | --- | --- |
-| `pending` | Ready to be picked up by `/curiopuff/produce-next`. |
-| `brief_ready` | `episodes/<id>/brief.md` written. |
-| `sent_to_arena` | Handoff sent; waiting on Arena. |
-| `rendering` | Arena is rendering. |
-| `render_complete` | Arena reports done. |
-| `downloaded` | MP4 + cover + sidecar saved locally and hashed. |
-| `needs_review` | Dry-run passed; waiting for human approval. |
-| `approved_youtube_private` | Operator said `APPROVE YOUTUBE PRIVATE`. |
-| `approved_instagram` | Operator said `APPROVE INSTAGRAM`. |
-| `approved_both` | Operator said `APPROVE BOTH`. |
-| `published_youtube_private` | Live on YouTube as private. |
-| `published_instagram` | Live on Instagram. |
-| `published_both` | Live on both. |
-| `failed` | See `notes` for the error. |
-| `blocked` | Missing inputs or Arena failure; cannot proceed. |
+| `pending` | no manifest yet |
+| `brief_ready` | manifest `briefed` — brief written, not rendered |
+| `rendering` | manifest `rendering` — studio running |
+| `render_complete` | manifest `rendered` — artifacts stamped |
+| `downloaded` | manifest `validated` — offline gate passed |
+| `needs_review` | manifest `review_ready` — waiting for the operator |
+| `approved_youtube_private` | manifest `approved` (YouTube only) |
+| `approved_instagram` | manifest `approved` (Instagram only) |
+| `approved_both` | manifest `approved` (both) |
+| `published_youtube_private` | publish receipt for YouTube |
+| `published_instagram` | publish receipt for Instagram |
+| `published_both` | publish receipts for both |
+| `blocked` | manifest `blocked` — see `notes` for the exact check |
+| `failed` | manifest `failed` — see `notes` |
+
+Two legacy values (`sent_to_arena`, `produced`) may still appear on old rows.
+They carry no meaning in the current pipeline.
 
 ## Selection rule
 
-`/curiopuff/produce-next` selects the first `pending` row sorted by
-`priority` ascending, then sheet order ascending. If two pending topics tie on
-priority, it must ask the operator which one to produce. It never selects a
-row that has already been produced (status ≠ `pending`), and refuses to
-proceed when required fields (`topic`, `key_points`, `sources`) are empty.
+`/curiopuff/produce-next` picks the lowest `priority` number among rows with
+status `pending`. If two rows tie on the top priority, it stops and asks the
+operator which one to produce. It never picks a row that is not `pending`, and
+it refuses a row whose `topic` or `sources` is empty — a topic without a source
+cannot become a sourced episode.

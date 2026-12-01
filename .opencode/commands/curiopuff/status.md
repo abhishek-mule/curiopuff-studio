@@ -1,21 +1,44 @@
 ---
-description: Show CurioPuff production status across topics, episodes, and publishes
+description: Overview of every episode, the topic sheet, and the audit ledger
 ---
 
-Report CurioPuff Studio status. Read-only — change nothing.
+Read-only. Zero network calls.
 
-1. Topic sheet: print every row of `topics/topics.xlsx`
-   (`episode_id | status | priority | working_title`), plus which row would be
-   selected next (first `pending`, priority ascending, then row order).
-   If two pending topics tie on priority, ask the operator which to produce.
-2. Episode state: for each directory in `episodes/` (skipping `_template`),
-   summarize `state.json` — status, dry-run passed, approval phrase, YouTube
-   video ID, Instagram container/media state.
-3. Renders: list files in `~/CurioPuff/renders/` with sizes.
-4. Audit: count records in `uploader/published_log.json` and show the most
-   recent entry's episode, destination, and outcome (no secrets, no tokens).
-5. Flag anything stuck: episodes in `failed`, dry-run failures, Instagram
-   containers left `IN_PROGRESS`/`FINISHED` but unpublished (point at
-   `/curiopuff/retry-instagram <episode_id>`), and duplicate-publish warnings.
+```bash
+python -m pipeline status
+```
 
-End with a one-line "Next action" recommendation.
+Print the output as-is: state, sheet status, video hash prefix, YouTube video
+id, Instagram media id, and any block reason.
+
+Then, per episode the operator asks about:
+
+```bash
+python -m pipeline status <episode_id>
+python -m pipeline ledger --episode <episode_id>
+```
+
+`status <id>` prints the full state history. `ledger` prints the append-only
+audit trail — every render, approval, rejection and publish, with the content
+hash each one is bound to.
+
+## Interpreting it
+
+- `review_ready` → waiting for the operator's exact phrase.
+- `approved` → the phrase is recorded and bound to the current bytes.
+- `published` → at least one platform has a receipt.
+- `blocked` → the gate refused. The reason is on the manifest; show it.
+- A hash prefix that differs from the one in an approval means the approval is
+  void. Say that, do not gloss over it.
+
+## Also worth running periodically
+
+```bash
+python -m pipeline doctor
+```
+
+It checks ffprobe, node, openpyxl, the studio, brand drift against `lib.js`,
+credential *presence* (never contents), and ledger integrity.
+
+If `doctor` reports ledger integrity problems, stop and report them — the audit
+trail is the record of what was published.

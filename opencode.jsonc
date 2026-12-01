@@ -2,23 +2,37 @@
   "$schema": "https://opencode.ai/config.json",
   "instructions": [".opencode/AGENTS.md"],
   "permissions": [
-    { "action": "shell", "resource": "python3 uploader/publish.py *--dry-run*", "effect": "allow" },
-    { "action": "shell", "resource": "python3 uploader/publish.py*", "effect": "ask" },
-    { "action": "shell", "resource": "*publish*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pipeline preview*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline validate*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline review*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline status*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline ledger*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline doctor*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline facts*--accept*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pipeline facts*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline publish*--dry-run*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline init*", "effect": "allow" },
+    { "action": "shell", "resource": "python3 -m pipeline produce*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pipeline approve*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pipeline reject*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pipeline publish*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pipeline auth*", "effect": "ask" },
+    { "action": "shell", "resource": "python3 -m pytest*", "effect": "allow" },
     { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },
-    { "action": "shell", "resource": "git pull*", "effect": "allow" },
     { "action": "shell", "resource": "git commit*", "effect": "ask" },
-    { "action": "shell", "resource": "gh *", "effect": "ask" },
+    { "action": "shell", "resource": "git pull*", "effect": "allow" },
     { "action": "edit", "resource": "~/.config/curiopuff/**", "effect": "deny" },
     { "action": "read", "resource": "~/.config/curiopuff/**", "effect": "deny" }
   ],
+  // The Arena-over-GitHub handoff is retired. Rendering is local (AutoMake),
+  // so no GitHub MCP server is needed. Re-enable only if that path returns.
   "mcp": {
     "servers": {
       "github": {
         "type": "remote",
         "url": "https://api.githubcopilot.com/mcp/",
-        "enabled": true
+        "enabled": false
       }
     }
   }
