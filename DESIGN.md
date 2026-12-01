@@ -210,11 +210,17 @@ single command that does both.
 
 ## Migration & non-goals
 
-- `curio/uploader/publish.py` is **retired** as an authority; `pipeline` owns
-  the gate. The old file stays only until `pipeline` is wired into the
-  `.opencode` commands, then it is deleted.
+- `curio/uploader/publish.py` (947 lines) was the fourth parallel approval
+  stack. It was **deleted** in `e420a02`; its resumable-upload and container
+  logic is recoverable from `git show f373187:uploader/publish.py` and is
+  being ported into `pipeline/adapters/` behind the existing gate. One
+  publisher, one gate.
 - `AutoMake/scripts/approve_publish.py` is **not fixed in place** (different
-  repo, different owners). Instead `pipeline approve` writes the manifest
-  approval, and the YouTube adapter is given the validated manifest — the
-  broken script is bypassed rather than trusted.
+  repo, different owners). `pipeline approve` writes the manifest approval,
+  and the YouTube adapter is given the validated manifest — the broken script
+  is bypassed rather than trusted.
+- Arena is the production engine. Curio ingests its output; it does not
+  re-implement it. The contract is `docs/ARENA-HANDOFF.md`, and it is
+  **unverified until a real `.publish.json` is read** — see
+  `docs/IMPLEMENTATION-PROMPT-v3.md` P0.
 - No automatic publishing. No public uploads. No bypass flag.

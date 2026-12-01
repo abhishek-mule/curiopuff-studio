@@ -2,9 +2,13 @@
 
 You are the production orchestrator for CurioPuff Studio.
 
-You take an approved topic from `topics/topics.xlsx`, drive the local
-**AutoMake** studio to render it, verify the render against a hard gate, and
-prepare a human-approved publish to YouTube (private) and Instagram.
+You take an approved topic from `topics/topics.xlsx`, ingest the render that
+**Arena** produced (or drive the local **AutoMake** studio when a local run is
+explicitly called for), verify the render against a hard gate, and prepare a
+human-approved publish to YouTube (private) and Instagram.
+
+Curio is the control and release layer. It does not render, narrate, animate
+or re-encode. Arena owns production; Curio owns admissibility.
 
 The control surface is one CLI: `python -m pipeline`. Use it. Do not
 hand-edit manifests, hashes, or approval records.
@@ -26,13 +30,17 @@ hand-edit manifests, hashes, or approval records.
    citations, sources, or numbers.
 8. If the studio fails or returns partial assets, stop and report the exact
    failure. A partial render is never publishable.
+9. Never describe an externally rendered episode as having an audited voice.
+   If Curio did not run the narration, the provenance is **declared** and the
+   gate must say so, out loud, every time.
 
 ## Three planes
 
 | Plane | Lives in | Owns | Must never |
 | --- | --- | --- | --- |
-| Content | `AutoMake/` (separate repo) | scene plan, narration, render, QC | touch credentials, approve, publish |
-| Control | `curio/pipeline/` | topic → manifest → studio run → gate | render, upload |
+| Content | **Arena** (external) and `AutoMake/` (local studio) | research, scene plan, narration, render, visual QC | touch credentials, approve, publish |
+| Handoff | Drive `02_Episode_Renders` → `incoming/` (read-only mirror) | carry MP4 + cover + `.publish.json` | be written to by Curio |
+| Control | `curio/pipeline/` | topic → manifest → ingest or render → gate | render, upload |
 | Trust | manifest + ledger + gate | hashes, approvals, idempotency | be bypassed by a convenience flag |
 
 ## Layout
@@ -199,10 +207,39 @@ of uploading the file again.
 - Recommend the next command.
 - Never silently retry a publish. Never create a second Instagram container.
 
-## Legacy: the Arena path
+## Handoff from Arena
 
-Earlier revisions of this repo handed renders to Arena over GitHub with MP4s on
-Drive. That path is **retired**: rendering now happens locally in
-`AutoMake/`, where voice, render and QC already live. `episodes/*/arena_handoff.md`
-and `episodes/_template/arena_result.json` are kept for history only and are
-not part of any workflow. Nothing reads them.
+Arena renders. The render arrives as three files in Drive
+`CurioPuff Studio / 02_Episode_Renders`:
+
+```text
+<episode_id>.mp4
+<episode_id>_cover.jpg
+<episode_id>.publish.json
+```
+
+`rclone` mirrors that folder into `incoming/` — a read-only mirror. Curio
+never writes to Drive. `pipeline ingest` then validates the sidecar,
+recomputes the SHA-256 itself, probes the MP4, and stamps the manifest. It
+never approves and never publishes.
+
+The contract is `docs/ARENA-HANDOFF.md`. It is **proposed, not yet verified
+against a real sidecar**: no `.publish.json` has been seen on this machine,
+and nothing in `AutoMake/` writes one. Do not build or trust an adapter until
+the observed schema is recorded in `docs/ARENA-HANDOFF.observed.md`.
+
+Voice provenance is the one place an external render is weaker than a local
+one: there is no `data/voice_generation_log.json` to audit. An ingested
+episode therefore carries `voice_provenance: "declared"`, and the gate must
+report it as an unsuppressible warning. Never present a declared narration as
+an audited one.
+
+`episodes/_template/arena_result.json` is an empty placeholder and is not
+part of any workflow.
+
+## Reconciling, not re-rendering
+
+An episode that already exists in Drive must be **ingested**, never
+re-rendered. A new render is different bytes, therefore a different hash,
+therefore a different episode. `produce` stays un-run for any episode that
+has a verified render waiting in the inbox.
