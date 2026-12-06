@@ -1,0 +1,9 @@
+.env
+.env.local
+__pycache__/
+*.py[cod]
+data/chunks/
+data/out/
+my_voice/
+state.json
+logs/

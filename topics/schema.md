@@ -41,6 +41,11 @@ Written by `python -m pipeline`, never by hand.
 | `published_both` | publish receipts for both |
 | `blocked` | manifest `blocked` — see `notes` for the exact check |
 | `failed` | manifest `failed` — see `notes` |
+| `out_of_band` | manifest arrived from an external render (Arena → Drive); never produced locally |
+
+`out_of_band` is a hard exclusion, not a priority. The manifest also carries
+`intake: "out_of_band"`, so editing this sheet cell back to `pending` does not
+make the episode producible.
 
 Two legacy values (`sent_to_arena`, `produced`) may still appear on old rows.
 They carry no meaning in the current pipeline.
@@ -49,6 +54,12 @@ They carry no meaning in the current pipeline.
 
 `/curiopuff/produce-next` picks the lowest `priority` number among rows with
 status `pending`. If two rows tie on the top priority, it stops and asks the
-operator which one to produce. It never picks a row that is not `pending`, and
-it refuses a row whose `topic` or `sources` is empty — a topic without a source
-cannot become a sourced episode.
+operator which one to produce. It never picks a row that is not `pending`
+(including `out_of_band`), and it refuses a row whose `topic` or `sources` is
+empty — a topic without a source cannot become a sourced episode.
+
+Before selecting, run `python -m pipeline topic-audit`. Exact and high
+similarity topic/title pairs are excluded from `topic-next`; resolve the sheet
+rows explicitly instead of silently making another episode on the same idea.
+`python -m pipeline topic-next` shows the highest-priority unique, complete
+candidate and refuses a priority tie.

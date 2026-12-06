@@ -21,6 +21,7 @@ from . import states
 from .core import (
     EPISODES_DIR,
     PipelineError,
+    assert_not_frozen,
     load_json,
     now_iso,
     save_json,
@@ -76,6 +77,7 @@ def load(episode_id: str) -> dict[str, Any]:
 
 def save(manifest: dict[str, Any]) -> Path:
     episode_id = manifest["episode_id"]
+    assert_not_frozen(episode_id, action="write the manifest for")
     manifest["updated_at"] = now_iso()
     path = manifest_path(episode_id)
     save_json(path, manifest)
@@ -155,7 +157,24 @@ def suggested_project_dir(topic: str, *, day: str) -> str:
 # Artifacts
 # --------------------------------------------------------------------------
 
-ARTIFACT_KINDS = ("video", "cover", "metadata", "qc", "fact_review", "script")
+ARTIFACT_KINDS = (
+    "video", "cover", "metadata", "qc", "fact_review", "script",
+    # Ingested evidence package (Arena -> Drive).
+    "sidecar", "timeline", "narration", "assets", "clearance", "master_audio",
+    "render_report", "return_manifest",
+    # The report this pipeline wrote when it accepted the package.
+    "ingest_report",
+)
+
+#: The complete evidence package an approval is bound to. Order is fixed so
+#: the evidence hash is deterministic across machines and Python versions.
+#: ``ingest_report`` is last because it describes the files before it.
+EVIDENCE_ROLES = (
+    "video", "cover", "sidecar", "metadata", "timeline",
+    "narration", "assets", "clearance", "master_audio",
+    "render_report", "return_manifest",
+    "qc", "fact_review", "script", "ingest_report",
+)
 
 
 def stamp_artifact(manifest: dict[str, Any], kind: str, path: Path,
@@ -193,6 +212,42 @@ def video_sha(manifest: dict[str, Any]) -> str:
     return sha
 
 
+def evidence_sha(manifest: dict[str, Any], *, prefer_disk: bool = True) -> str:
+    """Deterministic hash of the whole stamped evidence package.
+
+    An approval used to bind to ``artifacts.video.sha256`` alone. That left
+    the cover, the publish sidecar, the timeline and the narration provenance
+    free to change underneath an approval. This covers every stamped role.
+
+    ``prefer_disk`` re-hashes the files that still exist, so replacing a byte
+    on disk invalidates the binding even if the manifest was not re-stamped.
+    Roles whose file is gone fall back to the recorded hash; the gate's own
+    artifact check is what reports the missing file.
+    """
+    artifacts = manifest.get("artifacts") or {}
+    roles: dict[str, str] = {}
+    for role in EVIDENCE_ROLES:
+        entry = artifacts.get(role)
+        if not entry:
+            continue
+        sha = entry.get("sha256")
+        if not sha:
+            raise PipelineError(
+                f"artifact {role!r} has no sha256 to bind an approval to.",
+                hint="Re-ingest or re-render; never hand-edit a hash.",
+            )
+        path = entry.get("path")
+        if prefer_disk and path and Path(path).exists():
+            sha = sha256_file(Path(path))
+        roles[role] = sha
+    if not roles:
+        raise PipelineError(
+            f"Episode {manifest.get('episode_id')} has no evidence artifacts.",
+            hint="Nothing can be approved before a package is stamped.",
+        )
+    return sha256_json({"episode_id": manifest["episode_id"], "roles": roles})
+
+
 # --------------------------------------------------------------------------
 # Gates
 # --------------------------------------------------------------------------
@@ -227,6 +282,7 @@ def is_rejection_phrase(phrase: str) -> bool:
 def record_approval(manifest: dict[str, Any], *, phrase: str, platform: str,
                     reviewer: str) -> dict[str, Any]:
     """Bind an approval to the current video hash. Never overwrites silently."""
+    assert_not_frozen(manifest.get("episode_id", ""), action="approve")
     allowed = phrase_platforms(phrase)
     if platform not in allowed:
         raise PipelineError(
@@ -240,15 +296,24 @@ def record_approval(manifest: dict[str, Any], *, phrase: str, platform: str,
             f"{platform} is already approved for this exact render "
             f"({sha[:12]}…) at {existing.get('at')}. Nothing to change."
         )
+    artifacts = manifest.get("artifacts") or {}
+    studio = manifest.get("studio") or {}
     record = {
         "phrase": normalise_phrase(phrase),
         "platform": platform,
         "at": now_iso(),
         "content_sha256": sha,
+        # The whole package, not just the MP4. Recomputed from disk.
+        "evidence_sha256": evidence_sha(manifest),
         "reviewer": reviewer or "operator",
         "privacy": "private" if platform == "youtube" else None,
-        "metadata_sha256": ((manifest.get("artifacts") or {}).get("metadata") or {}).get("sha256"),
+        "metadata_sha256": (artifacts.get("metadata") or {}).get("sha256"),
         "claims_sha256": (manifest.get("gates", {}).get("fact_review") or {}).get("claims_sha256"),
+        "ingest_report_sha256": (artifacts.get("ingest_report") or {}).get("sha256"),
+        # A declared narrator is visibly weaker than an audited one. Recording
+        # it on the approval means the distinction survives in the audit trail.
+        "voice_provenance": studio.get("voice_provenance") or "audited",
+        "voice_sha256": (artifacts.get("narration") or {}).get("sha256"),
     }
     manifest["approvals"][platform] = record
     record_gate(manifest, "human_review", passed=True)
@@ -276,10 +341,23 @@ def approval_valid(manifest: dict[str, Any], platform: str) -> tuple[bool, str]:
             f"{platform} approval was given for different metadata "
             "(title/description/tags changed) — approval is void."
         )
+    if record.get("evidence_sha256"):
+        try:
+            evidence_now = evidence_sha(manifest)
+        except PipelineError as exc:
+            return False, str(exc)
+        if evidence_now != record["evidence_sha256"]:
+            return False, (
+                f"{platform} approval is bound to a different evidence package "
+                f"({str(record['evidence_sha256'])[:12]}… vs {evidence_now[:12]}…) — "
+                "a cover, sidecar, timeline or provenance file changed, so the "
+                "approval is void."
+            )
     return True, "bound to the current render"
 
 
 def clear_approvals(manifest: dict[str, Any], reason: str) -> None:
+    assert_not_frozen(manifest.get("episode_id", ""), action="clear approvals for")
     for platform in list((manifest.get("approvals") or {})):
         if manifest["approvals"].get(platform):
             manifest["approvals"][platform] = None
@@ -300,6 +378,7 @@ def write_state_projection(manifest: dict[str, Any]) -> None:
     can keep reading a familiar file. It is never an input: nothing in this
     package reads it back.
     """
+    assert_not_frozen(manifest.get("episode_id", ""), action="write the projection for")
     artifacts = manifest.get("artifacts") or {}
 
     def art(kind: str) -> dict[str, Any]:

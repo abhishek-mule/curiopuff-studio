@@ -8,10 +8,13 @@ published_log.json
 # Local credential store (belt & suspenders)
 .config/curiopuff/
 
-# Audit ledger and render logs — local by policy, not in git
+# Audit ledger, downloads and render logs — local by policy, not in git
 state/
+state/staging/
+state/ingest/
 episodes/*/studio.log
 episodes/*/storyboard.json
+*.part
 
 # Render artifacts live outside the repo
 renders/

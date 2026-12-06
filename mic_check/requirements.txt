@@ -1,0 +1,4 @@
+google-genai>=2.33.0
+PyYAML>=6.0
+indic-num2words>=0.1.3
+python-dotenv>=1.0.1

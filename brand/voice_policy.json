@@ -4,14 +4,15 @@
     "AutoMake/docs/voice_release_decision.md",
     "AutoMake/docs/voice_license_policy.md"
   ],
-  "allowed_engines": ["kokoro", "fish"],
+  "allowed_engines": ["gemini", "kokoro", "fish"],
   "blocked_engines": ["edge-tts", "edge_tts", "edge", "voicestudio"],
   "blocked_voice_patterns": ["neural", "jenny"],
   "blocked_licenses": ["under_review", "unknown", "proprietary-unverified"],
   "notes": [
     "Edge-TTS en-US-JennyNeural: approved_for_publish=false, upload_status=blocked, commercial use under_review, risk HIGH. Never publishable.",
-    "Kokoro: Apache-2.0, local, the preferred voice (docs/voice_license_policy.md).",
-    "Fish Audio: the studio's primary when FISH_TTS_KEY is set, but its commercial terms are not documented in the studio's voice policy. The pipeline allows the engine and warns when no license is recorded; record it before monetizing.",
+    "Gemini TTS: primary voice engine for new Hindi narration. Record model, voice and Google API terms in narration provenance. The current free tier may use prompts and outputs to improve Google products; do not submit sensitive material. Confirm current provider terms before commercial monetization.",
+    "Kokoro: Apache-2.0, local, permitted secondary provider. The mic_check runner currently synthesizes with Gemini only; an operator-selected Kokoro adapter remains future work.",
+    "Fish Audio: permitted secondary provider. The mic_check runner currently synthesizes with Gemini only; Fish Audio terms and an operator-selected adapter must be reviewed before enabling it for publishing.",
     "VoiceStudio: disabled and license-gated; treated as blocked."
   ]
 }

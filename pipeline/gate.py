@@ -150,12 +150,52 @@ def _check_qc(manifest: dict[str, Any], checks: list[dict]) -> None:
 def _check_voice(manifest: dict[str, Any], checks: list[dict]) -> None:
     """Block any narration the studio's own release decision forbids.
 
-    ``AutoMake/docs/voice_release_decision.md`` sets Edge-TTS
-    ``approved_for_publish: false``. That is a licence fact, not a preference,
-    so it is a blocking gate rather than a warning. The record is re-read from
-    disk on every check and compared to the hash stamped at render time, so a
-    swapped narration cannot slip through behind a stale approval.
+    Two provenance modes, never merged:
+
+    * ``audited`` — Curio ran the render, so the narration record lives on
+      this machine and is re-read and hash-compared on every check.
+    * ``declared`` — an external renderer (Arena) supplied
+      ``narration_provenance.json``. Curio cannot audit the audio, so the
+      policy is applied to the declaration and the result is *always* a
+      warning: the reviewer must see that the narrator is unverified.
+
+    A declaration is still a hard block when the engine or licence is not
+    allowed. "Declared" downgrades confidence, never the licence rule.
     """
+    studio = manifest.get("studio") or {}
+    provenance = studio.get("voice_provenance")
+
+    if provenance == "declared":
+        source = studio.get("voice_source")
+        if not source:
+            _check(checks, "voice", False,
+                   "voice_provenance is 'declared' but no voice_source is recorded")
+            return
+        try:
+            record = voice.read_declared(Path(source))
+        except PipelineError as exc:
+            # A malformed declaration is a failed check, not a crash. The
+            # report must still be printable so the operator can see why.
+            _check(checks, "voice", False, exc.message)
+            return
+        report = voice.assess(record)
+        if not report["ok"]:
+            _check(checks, "voice", False, voice.summary(report))
+            return
+        renderer = studio.get("voice_renderer") or "external renderer"
+        _check(checks, "voice", True,
+               f"DECLARED by {renderer} — not audited by Curio: "
+               + voice.summary(report),
+               warn=True)
+        for warning in report["warnings"]:
+            _check(checks, "voice:license", True, warning, warn=True)
+        return
+
+    if provenance not in (None, "audited"):
+        _check(checks, "voice", False,
+               f"unknown voice provenance {provenance!r}")
+        return
+
     project = voice.project_dir(manifest)
     if project is None:
         _check(checks, "voice", False,
@@ -169,7 +209,7 @@ def _check_voice(manifest: dict[str, Any], checks: list[dict]) -> None:
                "engine produced the narration")
         return
 
-    stamped = (manifest.get("studio") or {}).get("voice") or {}
+    stamped = studio.get("voice") or {}
     if stamped.get("sha256") and stamped["sha256"] != record.get("sha256"):
         _check(checks, "voice", False,
                "the narration record changed since the render was stamped — "
@@ -287,7 +327,8 @@ def _check_sidecar_schema(manifest: dict[str, Any], checks: list[dict]) -> None:
     if path is None or not path.exists():
         return
     data = load_json(path, {}) or {}
-    version = data.get("schemaVersion") or data.get("schema")
+    version = (data.get("sidecar_version") or data.get("schemaVersion")
+               or data.get("schema"))
     if not version:
         _check(checks, "sidecar:version", True, "no schemaVersion key (legacy sidecar)", warn=True)
         return

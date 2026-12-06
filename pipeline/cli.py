@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 from . import brand, gate, ledger, manifest as mf, media, sheet, states, storyboard, voice
+from . import drive, ingest, inspection
+from . import drive_upload, narration, telegram_bot
 from .adapters import instagram as ig_adapter
 from .adapters import studio as studio_adapter
 from .adapters import youtube as yt_adapter
@@ -34,6 +36,7 @@ from .core import (
     REPO_ROOT,
     GateBlocked,
     PipelineError,
+    assert_not_frozen,
     load_json,
     now_iso,
     save_json,
@@ -145,6 +148,10 @@ def _sheet_status(manifest: dict[str, Any]) -> str:
         if igp:
             return "published_instagram"
         return "published_both"
+    if manifest.get("intake") == sheet.OUT_OF_BAND:
+        # A priority number is not a guarantee; a distinct status is. This row
+        # can never be selected by pending-only production.
+        return sheet.OUT_OF_BAND
     if state == "approved":
         yt = bool(approvals.get("youtube"))
         igp = bool(approvals.get("instagram"))
@@ -164,6 +171,22 @@ def _sync_sheet(manifest: dict[str, Any], *, note: str | None = None) -> None:
         sheet.set_status(manifest["episode_id"], status, note=note)
     except PipelineError as exc:
         OUT.warn(f"topic sheet not updated: {exc.message}")
+
+
+def _assert_producible(manifest: dict[str, Any]) -> None:
+    """An out-of-band render is ingested, never produced."""
+    episode_id = manifest["episode_id"]
+    if manifest.get("intake") == sheet.OUT_OF_BAND:
+        raise PipelineError(
+            f"{episode_id} is an out-of-band render and cannot be produced locally.",
+            hint=f"Ingest the approved package: python -m pipeline ingest {episode_id} ...",
+        )
+    if sheet.is_out_of_band(episode_id):
+        raise PipelineError(
+            f"{episode_id} is marked out_of_band in the topic sheet.",
+            hint="It arrived as an external render. Production would create "
+                 "different bytes and invalidate the approved package.",
+        )
 
 
 def _ledger(manifest: dict[str, Any], event: str, *, platform: str | None = None,
@@ -211,6 +234,7 @@ def _brief_is_complete(path: Path) -> tuple[bool, str]:
 
 def cmd_init(args: argparse.Namespace) -> int:
     episode_id = args.episode_id
+    assert_not_frozen(episode_id, action="initialise")
     existing = mf.manifest_path(episode_id)
     if existing.exists():
         raise PipelineError(
@@ -236,6 +260,8 @@ def cmd_init(args: argparse.Namespace) -> int:
 
     doc = mf.new(episode_id, topic=topic, working_title=title or topic,
                  sources=sources, key_points=row["_key_points"])
+    if str(row.get("status") or "").strip().lower() == sheet.OUT_OF_BAND:
+        doc["intake"] = sheet.OUT_OF_BAND
     if args.project:
         doc["studio"]["project"] = args.project
 
@@ -275,6 +301,9 @@ def cmd_init(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 def cmd_preview(args: argparse.Namespace) -> int:
+    # preview writes storyboard.json into the episode directory, so it is a
+    # mutating path even though it never renders.
+    assert_not_frozen(args.episode_id, action="preview")
     doc = mf.load(args.episode_id)
     episode_id = doc["episode_id"]
     root = Path(args.studio_root) if args.studio_root else None
@@ -335,8 +364,10 @@ def cmd_preview(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 def cmd_produce(args: argparse.Namespace) -> int:
+    assert_not_frozen(args.episode_id, action="produce")
     doc = mf.load(args.episode_id)
     episode_id = doc["episode_id"]
+    _assert_producible(doc)
 
     brief = EPISODES_DIR / episode_id / "brief.md"
     complete, why = _brief_is_complete(brief)
@@ -429,6 +460,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 def cmd_facts(args: argparse.Namespace) -> int:
+    assert_not_frozen(args.episode_id, action="accept facts for")
     doc = mf.load(args.episode_id)
     claims = studio_adapter.fact_claims(doc)
     if not claims:
@@ -532,6 +564,7 @@ def cmd_review(args: argparse.Namespace) -> int:
         return 2
 
     if doc["state"] == states.VALIDATED:
+        assert_not_frozen(episode_id, action="advance")
         _advance(doc, states.REVIEW_READY, reason="gate passed with facts accepted")
         _sync_sheet(doc, note=f"review ready {now_iso()}")
 
@@ -555,6 +588,7 @@ def cmd_review(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 def cmd_approve(args: argparse.Namespace) -> int:
+    assert_not_frozen(args.episode_id, action="approve")
     doc = mf.load(args.episode_id)
     platform = args.platform
     phrase = args.phrase
@@ -584,7 +618,10 @@ def cmd_approve(args: argparse.Namespace) -> int:
         results.append(result)
         _ledger(doc, "approval", platform=target,
                 data={"phrase": mf.normalise_phrase(phrase),
-                      "content_sha256": result["approval"]["content_sha256"]})
+                      "content_sha256": result["approval"]["content_sha256"],
+                      "evidence_sha256": result["approval"].get("evidence_sha256"),
+                      "voice_provenance": result["approval"].get("voice_provenance"),
+                      "ingest_report_sha256": result["approval"].get("ingest_report_sha256")})
 
     if doc["state"] == states.REVIEW_READY:
         _advance(doc, states.APPROVED, reason=f"{mf.normalise_phrase(phrase)} by {args.reviewer}")
@@ -602,6 +639,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
 
 
 def cmd_reject(args: argparse.Namespace) -> int:
+    assert_not_frozen(args.episode_id, action="reject")
     doc = mf.load(args.episode_id)
     phrase = mf.normalise_phrase(args.phrase or "")
     if not mf.is_rejection_phrase(phrase):
@@ -646,6 +684,7 @@ def _confirm_publish(manifest_doc: dict[str, Any], platform: str,
 
 
 def cmd_publish(args: argparse.Namespace) -> int:
+    assert_not_frozen(args.episode_id, action="publish")
     doc = mf.load(args.episode_id)
     episode_id = doc["episode_id"]
     platform = args.platform
@@ -965,19 +1004,223 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_auth(args: argparse.Namespace) -> int:
+    if args.provider == "drive-upload":
+        path = drive_upload.auth(port=getattr(args, "port", 0),
+                                 open_browser=not getattr(args, "no_browser", False))
+        OUT.ok(f"wrote {path} (0600)")
+        OUT.dim(f"  Limited upload scope: {drive_upload.DRIVE_FILE_SCOPE if hasattr(drive_upload, 'DRIVE_FILE_SCOPE') else 'https://www.googleapis.com/auth/drive.file'}")
+        return 0
+    if args.provider == "drive":
+        path = drive.auth(port=getattr(args, "port", 0),
+                          open_browser=not getattr(args, "no_browser", False))
+        OUT.ok(f"wrote {path} (0600)")
+        OUT.dim("  Read-only scope: https://www.googleapis.com/auth/drive.readonly")
+        return 0
     if args.provider != "youtube":
-        raise PipelineError("Only `auth youtube` is implemented.")
+        raise PipelineError("Only `auth youtube`, `auth drive`, and `auth drive-upload` are implemented.")
     path = yt_adapter.auth()
     OUT.ok(f"wrote {path} (0600)")
     return 0
 
 
+def cmd_script_draft(args: argparse.Namespace) -> int:
+    path = narration.draft(args.episode_id, model=args.model)
+    OUT.ok(f"Hindi script draft created: {path}")
+    OUT.dim("  Review facts and wording, edit the file, then run script-accept.")
+    return 0
+
+
+def cmd_script_accept(args: argparse.Namespace) -> int:
+    path = narration.accept(args.episode_id)
+    OUT.ok(f"Accepted script hash recorded: {path}")
+    return 0
+
+
+def cmd_narrate(args: argparse.Namespace) -> int:
+    result = narration.generate(args.episode_id)
+    OUT.ok(f"Gemini narration created: {result['audio']}")
+    OUT.bullet(f"SHA-256: {result['sha256']}")
+    OUT.bullet(f"Provenance: {result['provenance']}")
+    return 0
+
+
+def cmd_audio_upload(args: argparse.Namespace) -> int:
+    receipt = narration.upload(args.episode_id, args.folder_id)
+    OUT.ok(f"Audio uploaded to Drive: {receipt['drive_audio_file_id']}")
+    OUT.bullet(f"Provenance uploaded: {receipt['drive_provenance_file_id']}")
+    OUT.bullet(f"Accepted script uploaded: {receipt['drive_script_file_id']}")
+    OUT.bullet(f"Audio SHA-256: {receipt['audio_sha256']}")
+    return 0
+
+
+def cmd_drive_handoff_init(args: argparse.Namespace) -> int:
+    folder = drive_upload.create_handoff_folder(args.name)
+    OUT.ok(f"Drive handoff folder ready: {folder['name']}")
+    OUT.bullet(f"Folder ID: {folder['id']}")
+    OUT.dim("  Share this folder with the Arena account or Drive MCP identity, then use this ID with audio-upload.")
+    return 0
+
+
+def cmd_topic_audit(args: argparse.Namespace) -> int:
+    records = sheet.rows()
+    pairs = sheet.duplicate_pairs(records)
+    OUT.head(f"Topic queue: {len(records)} rows; {len(pairs)} likely duplicate pair(s)")
+    for left, right, reason in pairs:
+        OUT.warn(f"{left['episode_id']} ↔ {right['episode_id']}: {reason}")
+        OUT.bullet(f"{left.get('topic')}  |  {right.get('topic')}")
+    incomplete = [r for r in records if r.get("status") == "pending" and (not r.get("_key_points") or not r.get("_sources"))]
+    for row in incomplete:
+        OUT.no(f"{row['episode_id']}: pending row needs key points and source URLs")
+    if not pairs and not incomplete:
+        OUT.ok("No likely duplicate topics or incomplete pending rows found.")
+    return 2 if pairs or incomplete else 0
+
+
+def cmd_topic_next(args: argparse.Namespace) -> int:
+    ties = sheet.top_priority_ties()
+    if not ties:
+        OUT.warn("No unique, complete pending topic is ready.")
+        return 2
+    if len(ties) > 1:
+        OUT.no("Top priority is tied; choose the topic explicitly before proceeding.")
+        for row in ties:
+            OUT.bullet(f"{row['episode_id']}: {row.get('topic')}")
+        return 2
+    row = ties[0]
+    OUT.head("Next unique topic")
+    OUT.bullet(f"{row['episode_id']} — {row.get('topic')}")
+    OUT.bullet(f"Priority: {row['_priority']}; sources: {len(row['_sources'])}; key points: {len(row['_key_points'])}")
+    return 0
+
+
+def cmd_telegram_bot(args: argparse.Namespace) -> int:
+    OUT.head("Telegram human-approval worker running")
+    OUT.dim("Schedules send reminders only. Publishing requires an authorised /publish … PUBLISH message.")
+    telegram_bot.run()
+    return 0
+
+
 # --------------------------------------------------------------------------
-# migrate: legacy state.json -> episode.json
+# ingest: an external render, verified before it enters the episode
 # --------------------------------------------------------------------------
+
+def cmd_ingest(args: argparse.Namespace) -> int:
+    assert_not_frozen(args.episode_id, action="ingest")
+    doc = mf.load(args.episode_id)
+
+    report = ingest.run(
+        doc,
+        folder_id=args.folder_id,
+        expect_sha256=args.expect_sha256,
+        client=drive.DriveClient(),
+        dry_run=args.dry_run,
+    )
+
+    if not args.dry_run and not report.get("duplicate"):
+        mf.save(doc)
+        _sync_sheet(doc, note=f"ingested from Drive {report['at']}")
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    if args.dry_run:
+        OUT.head(f"Ingest dry run — {args.episode_id} (nothing downloaded)")
+        OUT.bullet(f"folder: {args.folder_id}")
+        for item in report["plan"]:
+            OUT.dim(f"  {item['role']:<13} {item['name']:<36} "
+                    f"{item['bytes'] if item['bytes'] is not None else '?':>10} bytes")
+        OUT.dim("\n  Re-run without --dry-run to download and validate the package.")
+        return 0
+
+    if report.get("duplicate"):
+        OUT.head(f"Already ingested — {args.episode_id}")
+        OUT.bullet(f"video:    {report['video_sha256']}")
+        OUT.bullet(f"evidence: {str(report.get('evidence_sha256') or '')[:16]}…")
+        OUT.warn("this exact package is already stamped; no ledger event was written")
+    else:
+        OUT.head(f"Ingested {args.episode_id}")
+        OUT.bullet(f"folder:   {args.folder_id}")
+        OUT.bullet(f"video:    {report['video_sha256']}")
+        OUT.bullet(f"approved: {report['approved_sha256']}")
+        if report.get("evidence_sha256"):
+            OUT.bullet(f"evidence: {report['evidence_sha256'][:16]}…")
+        OUT.bullet(f"state:    {report['state']}")
+
+    for item in report.get("files") or []:
+        OUT.dim(f"  {item['role']:<13} {item['name']:<36} {item['sha256'][:12]}…")
+    for warning in report.get("warnings") or []:
+        OUT.warn(warning)
+
+    preview = report.get("gate_preview") or {}
+    for check in preview.get("blocking") or []:
+        OUT.warn(f"gate: {check['id']}: {check['detail']}")
+    if preview.get("ok"):
+        OUT.ok("offline gate preview: PASS")
+    else:
+        OUT.dim(f"  {len(preview.get('blocking') or [])} gate check(s) still block approval")
+        OUT.dim(f"  Next: python -m pipeline review {args.episode_id}")
+    return 0
+
+
+    inspect = add("inspect", "bootstrap inspection of a Drive render package")
+    inspect.add_argument("episode_id")
+    inspect.add_argument("--folder-id", required=True,
+                         help="Drive folder id from the URL")
+    inspect.add_argument("--expect-sha256", required=False,
+                         help="the approved MP4 SHA-256 (64 hex characters)")
+    inspect.add_argument("--json", action="store_true",
+                         help="output the inspection report as JSON")
+    inspect.set_defaults(func=cmd_inspect)
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    episode_id = args.episode_id
+    folder_id = args.folder_id
+    expect_sha256 = args.expect_sha256
+
+    report = inspection.run(
+        folder_id=folder_id,
+        episode_id=episode_id,
+        expect_sha256=expect_sha256,
+    )
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+
+    OUT.head(f"Inspection report — {episode_id}")
+    OUT.bullet(f"status: {report['status']}")
+    OUT.bullet(f"registration_eligible: {report['registration_eligible']}")
+    OUT.bullet(f"video_sha256: {report['video_sha256']}")
+    for f in report["findings"]:
+        tag = "BLOCK" if not f["ok"] else ("WARN" if f.get("warn") else "PASS")
+        OUT.dim(f"  [{tag}] {f['id']}: {f['detail']}")
+    if row_blockers := report.get("registration_blockers"):
+        OUT.warn("Registration blockers: " + "; ".join(row_blockers))
+    if report["human_review_required"]:
+        OUT.dim("Human review required:")
+        for h in report["human_review_required"]:
+            OUT.dim(f"  • {h}")
+    if report["proposed_sheet_row"]:
+        OUT.head("Proposed topic-sheet row (do not create until sources validated):")
+        r = report["proposed_sheet_row"]
+        OUT.bullet(f"episode_id: {r['episode_id']}")
+        OUT.bullet(f"topic: {r['topic']}")
+        OUT.bullet(f"working_title: {r['working_title']}")
+        OUT.bullet(f"key_points: {r['key_points']}")
+        OUT.bullet(f"sources: {r['sources']}")
+        OUT.bullet(f"status: {r['status']}")
+        OUT.bullet(f"priority: {r['priority']}")
+        OUT.bullet(f"notes: {r['notes']}")
+    OUT.dim("")
+    OUT.dim(f"Report written to: {report['report_path']}")
+    OUT.dim(f"Mutations: none — manifest, sheet, ledger, production state unchanged")
+    return 0
+
 
 def cmd_migrate(args: argparse.Namespace) -> int:
     episode_id = args.episode_id
+    assert_not_frozen(episode_id, action="migrate")
     if mf.manifest_path(episode_id).exists():
         raise PipelineError(f"{episode_id} already has an episode.json — nothing to migrate.")
     legacy_path = mf.state_path(episode_id)
@@ -1135,8 +1378,62 @@ def build_parser() -> argparse.ArgumentParser:
     doc.set_defaults(func=cmd_doctor)
 
     auth = add("auth", "one-time credential setup")
-    auth.add_argument("provider", choices=("youtube",))
+    auth.add_argument("provider", choices=("youtube", "drive", "drive-upload"))
+    auth.add_argument("--port", type=int, default=0,
+                      help="local OAuth callback port (0 = choose one)")
+    auth.add_argument("--no-browser", action="store_true",
+                      help="print the consent URL instead of opening a browser")
     auth.set_defaults(func=cmd_auth)
+
+    draft = add("script-draft", "draft Hindi narration from a sourced topic row")
+    draft.add_argument("episode_id")
+    draft.add_argument("--model", default=narration.SCRIPT_MODEL)
+    draft.set_defaults(func=cmd_script_draft)
+
+    accept_script = add("script-accept", "record human acceptance of the current Hindi script")
+    accept_script.add_argument("episode_id")
+    accept_script.set_defaults(func=cmd_script_accept)
+
+    voice_cmd = add("narrate", "generate Gemini TTS audio from the accepted Hindi script")
+    voice_cmd.add_argument("episode_id")
+    voice_cmd.set_defaults(func=cmd_narrate)
+
+    audio_up = add("audio-upload", "upload generated narration and provenance to Drive")
+    audio_up.add_argument("episode_id")
+    audio_up.add_argument("--folder-id", required=True)
+    audio_up.set_defaults(func=cmd_audio_upload)
+
+    drive_folder = add("drive-handoff-init", "create or find the Drive folder used for Arena audio handoff")
+    drive_folder.add_argument("--name", default="CurioPuff Arena Handoff")
+    drive_folder.set_defaults(func=cmd_drive_handoff_init)
+
+    topic_audit = add("topic-audit", "find duplicate topics and incomplete pending rows")
+    topic_audit.set_defaults(func=cmd_topic_audit)
+
+    topic_next = add("topic-next", "select the highest-priority unique complete topic")
+    topic_next.set_defaults(func=cmd_topic_next)
+
+    tg = add("telegram-bot", "run the private Telegram approval and schedule worker")
+    tg.set_defaults(func=cmd_telegram_bot)
+
+    ing = add("ingest", "verify and ingest an external render from Google Drive")
+    ing.add_argument("episode_id")
+    ing.add_argument("--folder-id", required=True, help="Drive folder id from the URL")
+    ing.add_argument("--expect-sha256", required=True,
+                     help="the approved MP4 SHA-256 (64 hex characters)")
+    ing.add_argument("--dry-run", action="store_true",
+                     help="list and plan the package; download nothing")
+    ing.add_argument("--json", action="store_true")
+    ing.set_defaults(func=cmd_ingest)
+
+    inspect = add("inspect", "bootstrap inspection of a Drive render package")
+    inspect.add_argument("episode_id")
+    inspect.add_argument("--folder-id", required=True,
+                         help="Drive folder id from the URL")
+    inspect.add_argument("--expect-sha256", required=False,
+                         help="the approved MP4 SHA-256 (64 hex characters)")
+    inspect.add_argument("--json", action="store_true",
+                         help="output the inspection report as JSON")
 
     migrate = add("migrate", "convert a legacy state.json into a manifest")
     migrate.add_argument("episode_id")
@@ -1149,8 +1446,39 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    # Map subcommand to handler function
+    # (set_defaults(func=...) inside build_parser may not fire for all
+    # subcommands; provide a fallback here.)
+    _CMD: dict[str, callable[..., Any]] = {
+        "init": cmd_init,
+        "preview": cmd_preview,
+        "produce": cmd_produce,
+        "validate": cmd_validate,
+        "facts": cmd_facts,
+        "review": cmd_review,
+        "approve": cmd_approve,
+        "reject": cmd_reject,
+        "publish": cmd_publish,
+        "status": cmd_status,
+        "ledger": cmd_ledger,
+        "doctor": cmd_doctor,
+        "auth": cmd_auth,
+        "script-draft": cmd_script_draft,
+        "script-accept": cmd_script_accept,
+        "narrate": cmd_narrate,
+        "audio-upload": cmd_audio_upload,
+        "drive-handoff-init": cmd_drive_handoff_init,
+        "topic-audit": cmd_topic_audit,
+        "topic-next": cmd_topic_next,
+        "telegram-bot": cmd_telegram_bot,
+        "ingest": cmd_ingest,
+        "migrate": cmd_migrate,
+        "inspect": cmd_inspect,
+    }
+    func = _CMD.get(args.command) or (lambda _: 2)
     try:
-        return args.func(args)
+        return func(args)
     except GateBlocked as exc:
         return _fail(exc)
     except PipelineError as exc:

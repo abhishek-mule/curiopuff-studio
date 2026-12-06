@@ -33,13 +33,47 @@ STATE_DIR = _path_env("CURIOPUFF_STATE_DIR", REPO_ROOT / "state")
 LEDGER_PATH = STATE_DIR / "ledger.jsonl"
 BRAND_DIR = _path_env("CURIOPUFF_BRAND_DIR", REPO_ROOT / "brand")
 
+#: Where downloads are assembled before anything is promoted into an episode.
+STAGING_DIR = STATE_DIR / "staging"
+#: Durable ingestion reports. One directory per episode, never rewritten.
+INGEST_DIR = STATE_DIR / "ingest"
+#: Read-only bootstrap inspection. Nothing here is an episode or a queue item.
+INSPECT_DIR = STATE_DIR / "inspect"
+
 # Credentials never live in this repo, never enter git, never get logged.
 CRED_DIR = Path(os.environ.get("CURIOPUFF_CRED_DIR", "~/.config/curiopuff")).expanduser()
 YOUTUBE_CLIENT_SECRET = CRED_DIR / "youtube_client_secret.json"
 YOUTUBE_TOKEN = CRED_DIR / "youtube_token.json"
 META_ENV = CRED_DIR / "meta.env"
+DRIVE_CLIENT_SECRET = CRED_DIR / "drive_client_secret.json"
+DRIVE_TOKEN = CRED_DIR / "drive_token.json"
+DRIVE_UPLOAD_CLIENT_SECRET = CRED_DIR / "drive_upload_client_secret.json"
+DRIVE_UPLOAD_TOKEN = CRED_DIR / "drive_upload_token.json"
 
 YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+
+#: Read-only. Ingestion must never be able to modify a Drive file.
+DRIVE_READ_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+
+#: Episodes 1-3 are published history. Nothing in this pipeline may rewrite
+#: them: no re-ingest, no re-approval, no re-publish, no re-render.
+FROZEN_EPISODE_PREFIXES = ("ep01_", "ep02_", "ep03_")
+
+
+def is_frozen(episode_id: str) -> bool:
+    return str(episode_id).startswith(FROZEN_EPISODE_PREFIXES)
+
+
+def assert_not_frozen(episode_id: str, *, action: str = "modify") -> None:
+    """Refuse any write path that touches a frozen episode."""
+    if is_frozen(episode_id):
+        raise PipelineError(
+            f"Refusing to {action} frozen episode {episode_id!r}.",
+            hint="EP01-EP03 are published history. There is no maintenance flag; "
+                 "a frozen episode can only be changed by a dedicated, reviewed "
+                 "workspace that operates on an explicit copy.",
+        )
 
 
 class PipelineError(Exception):

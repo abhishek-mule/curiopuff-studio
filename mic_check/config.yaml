@@ -1,0 +1,18 @@
+model: gemini-3.8-flash-tts
+voice: Puck
+style: "Speak in clear, warm Hindi with a confident adult male narration style, steady pace, natural pauses, and consistent energy."
+language: hi
+target_chars: 1800
+hard_chars: 3000
+sample_rate: 24000
+output_sample_rate: 48000
+silence_threshold_db: -48dB
+silence_pad_seconds: 0.18
+retry_attempts: 4
+retry_delay_seconds: 30
+max_failed_chunks: 0
+paths:
+  scripts: data/scripts
+  chunks: data/chunks
+  output: data/out
+  state: state.json

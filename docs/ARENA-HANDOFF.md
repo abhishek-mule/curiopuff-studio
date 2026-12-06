@@ -1,20 +1,17 @@
 # Arena ⇄ Curio handoff contract
 
-Status: **proposed — not yet verified against a real artifact.**
+Status: **implemented and enforced locally; not yet verified against a real Arena return package.**
 
-This document is deliberately marked unverified. The repo has never held a
-single `.publish.json` file, and no `.publish.json` exists anywhere on this
-machine:
+The contract and validator are implemented, but that does not prove Arena
+conforms. The repo has never held a real Arena `.publish.json` file:
 
 ```console
 $ find /home/julfi -maxdepth 6 -name "*.publish.json" -not -path "*/node_modules/*"
 (no results)
 ```
 
-So the field list below comes from *this repo's own handoff spec*
-(`episodes/ep03_phantom_vibration/arena_handoff.md` § Sidecar contract), not
-from an observed Arena output. Until P0 below is done, treat every field as
-an expectation to be checked, not a fact.
+The field list below is Curio's contract, not an observed Arena output. Treat
+it as mandatory and fail closed until the first real package validates.
 
 ## What is actually verified
 
@@ -26,8 +23,8 @@ an expectation to be checked, not a fact.
 | EP01/EP02 renders exist | operator statement only | unverified |
 | `episodes/_template/arena_result.json` describes a real run | it is an empty placeholder with `status: render_failed` | it is a template, never filled in |
 
-Consequence: **do not build the ingester against an imagined schema.** The
-first task is to read the real file (P0 in `IMPLEMENTATION-PROMPT-v3.md`).
+Consequence: do not treat the schema as observed. Validate the first Arena
+return package against this contract before using it for release.
 
 ## The contract we ask Arena to honour
 
@@ -38,6 +35,13 @@ One sidecar per episode, beside the MP4 and the cover:
   <episode_id>.mp4
   <episode_id>_cover.jpg
   <episode_id>.publish.json
+  timeline.json
+  narration_provenance.json
+  asset_manifest.json
+  curio_clearance.json
+  master.m4a
+  render_report.json
+  return_manifest.json       # uploaded last; commit marker
 ```
 
 The filename pattern is the only thing ingest should infer from. Fields:
@@ -57,6 +61,37 @@ The filename pattern is the only thing ingest should infer from. Fields:
 | `instagram.hashtags` | string[] | yes | may be empty, but the key must exist |
 | `sources` | string[] | yes | must match the manifest's sources exactly |
 | `voice` | object | **yes (new)** | `{engine, voice, license}` — see below |
+
+The folder also contains the exact eight ingested evidence files listed above,
+plus `render_report.json` and `return_manifest.json`. Their formal schemas are
+[`arena-render-report-v1.schema.json`](schemas/arena-render-report-v1.schema.json)
+and [`arena-return-v1.schema.json`](schemas/arena-return-v1.schema.json).
+
+## Return manifest: commit marker
+
+Arena writes all package artifacts, closes them, then runs:
+
+```bash
+python3 scripts/package_arena_return.py <episode_id> \
+  --package-dir episodes/<episode_id>/package
+```
+
+The command probes the MP4, checks the render report against the output video
+and the source narration hash, hashes every required artifact, and atomically
+writes `return_manifest.json` last. The manifest lists every other role with
+its exact filename, byte count and SHA-256. It intentionally does not contain
+its own hash; Curio hashes the marker and records it in the ingestion evidence.
+
+Upload all artifacts to `02_Episode_Renders` first and the return manifest
+last. Ingestion independently checks that the Drive marker's `modifiedTime` is
+no earlier than any other package file, verifies every listed size and hash,
+reprobes the MP4, and refuses missing, duplicate or unexpected files before
+promoting any bytes. This is a commit marker, not proof that Arena is trusted.
+
+`render_report.json` uses `curiopuff.arena-render/1`, must say `PASS`, and must
+bind the exact input narration SHA-256 and output video SHA-256. Curio still
+performs its own codec, dimensions, duration and stream checks; Arena's report
+does not satisfy Curio's separate QC or fact-review requirements.
 
 The last row is the only addition. It exists because Curio cannot audit a
 video it did not render, and "trust me" is not a provenance record.
@@ -91,7 +126,7 @@ The fix is two explicit provenance modes, never a silent downgrade:
 Rules for `declared`:
 
 1. `engine` must be allowed by `brand/voice_policy.json`
-   (`kokoro`, `fish`). `edge-tts` remains a hard block.
+   (`gemini`, `kokoro`, `fish`). `edge-tts` remains a hard block.
 2. `license` must not be `under_review`, `unknown`, or
    `proprietary-unverified`.
 3. The warning is not suppressible and is printed in `review`, in the

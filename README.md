@@ -1,17 +1,19 @@
 # CurioPuff Studio
 
-Local-first episode production. One topic in, one gated, human-approved
-publish out.
+Arena-first episode production. One sourced topic in, reviewed Hindi script,
+Gemini narration handoff, Arena render, one gated, human-approved publish out.
 
 ```text
-topics.xlsx → brief → AutoMake render → hard gate → YOUR REVIEW
+topics.xlsx → Hindi script → Gemini voice → Drive → Arena render
+            → hard gate → YOUR REVIEW
             → exact approval phrase → dry-run → typed PUBLISH
             → YouTube private / Instagram Reel → manifest + ledger
 ```
 
-Rendering happens locally in the **AutoMake** studio (voice, render and QC all
-live there). This repo is the orchestrator and the trust layer: it decides what
-happens next and whether it is allowed to happen.
+Curio prepares the sourced Hindi narration and hands the WAV to Arena through
+Drive. Arena renders. Curio verifies the returned package and remains the
+approval and publishing gate. Arena is the only documented render path for
+new episodes.
 
 ## Why it looks like this
 
@@ -28,7 +30,7 @@ void. Not "should be" — structurally cannot be otherwise.
 | Path | Role |
 | --- | --- |
 | `.opencode/AGENTS.md` | Operating rules — the safety contract |
-| `.opencode/commands/curiopuff/` | `produce-next`, `review`, `approve`, `publish`, `status`, `retry-instagram`, `doctor` |
+| `.opencode/commands/curiopuff/` | `arena-next`, `review`, `approve`, `publish`, `status`, `retry-instagram`, `doctor` |
 | `pipeline/` | Control + trust plane (stdlib only) |
 | `brand/curiopuff_style_bible.md` | v2, transcribed from the studio's `lib.js` and `STYLE.md` |
 | `topics/topics.xlsx` | Topic intake queue |
@@ -50,14 +52,15 @@ void. Not "should be" — structurally cannot be otherwise.
 | `voice.py` | narration release policy (blocks Edge-TTS) |
 | `sheet.py` | topic sheet read + status write-back |
 | `brand.py` | brand-drift check against the studio's real palette |
-| `adapters/studio.py` | invokes `AutoMake` and stamps artifacts |
 | `adapters/youtube.py` | private-only upload |
 | `adapters/instagram.py` | Reels container lifecycle + resume |
 
 ## Setup
 
 ```bash
-python3 -m pip install -r requirements.txt   # openpyxl; Google libs for publishing
+python3 -m pip install -r requirements.txt   # sheet, Gemini script, Drive and YouTube clients
+python3 -m venv mic_check/.venv
+mic_check/.venv/bin/pip install -r mic_check/requirements.txt  # Gemini TTS + audio tools
 python3 -m pipeline doctor                  # environment, studio, brand drift
 ```
 
@@ -67,31 +70,62 @@ Credentials — only needed for a real publish, never in git, always 0600:
 ~/.config/curiopuff/youtube_client_secret.json   # OAuth client (Desktop app)
 ~/.config/curiopuff/youtube_token.json           # written by `pipeline auth youtube`
 ~/.config/curiopuff/meta.env                     # IG_USER_ID=... / META_ACCESS_TOKEN=...
+~/.config/curiopuff/drive_upload_client_secret.json # Desktop OAuth client (drive.file only)
+~/.config/curiopuff/telegram.env                  # optional Telegram token + allowed user ID (0600)
 ```
 
-## Daily loop
+Put `GEMINI_API_KEY` in `mic_check/.env.local` with mode 0600. The Gemini API
+free tier is quota-limited and its current terms allow Google to use prompts
+and outputs to improve products; avoid confidential input.
+
+## Hindi narration → Arena
+
+Topic discovery and source selection remain human-curated in the topic sheet;
+`topic-audit` detects duplicates and `topic-next` chooses among unique pending
+rows. The row must contain reviewed key points and source URLs. Draft,
+fact-check and edit the script before accepting its hash; narration refuses to
+run until that acceptance matches the current script bytes.
 
 ```bash
-opencode run "/curiopuff/produce-next"        # init → render → validate, stops
-opencode run "/curiopuff/review ep03_phantom_vibration"
-opencode run "/curiopuff/approve ep03_phantom_vibration APPROVE YOUTUBE PRIVATE"
-opencode run "/curiopuff/publish ep03_phantom_vibration youtube"
-opencode run "/curiopuff/status"
+python -m pipeline topic-audit
+python -m pipeline topic-next
+python -m pipeline init <episode_id>
+python -m pipeline script-draft <episode_id>
+# review/edit episodes/<episode_id>/narration_script_hi.md
+python -m pipeline script-accept <episode_id>
+python -m pipeline narrate <episode_id>
+python -m pipeline auth drive-upload
+python -m pipeline drive-handoff-init
+python -m pipeline audio-upload <episode_id> --folder-id <folder-id>
 ```
 
-Or directly:
+Share the handoff folder with Arena. Use the prompt in
+[`docs/ARENA-AUDIO-HANDOFF-PROMPT.md`](docs/ARENA-AUDIO-HANDOFF-PROMPT.md).
+Arena's final video returns through the existing **read-only** Drive ingest
+path. YouTube remains private-only and requires a current human approval.
+
+Optional Telegram worker: store `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_ALLOWED_USER_ID` in `~/.config/curiopuff/telegram.env` with mode
+0600, then run `python -m pipeline telegram-bot` in a persistent user service.
+It can record exact approval and schedule reminders. It requires a separate
+`/publish <episode_id> PUBLISH` command at the due time and never publishes
+unattended.
+
+## Arena return and release
+
+Arena writes the exact package from
+[`docs/ARENA-HANDOFF.md`](docs/ARENA-HANDOFF.md), then uploads
+`return_manifest.json` last. Curio checks the folder without downloading:
 
 ```bash
-python -m pipeline init     ep03_phantom_vibration --project projects/2026-12-01_phantom-vibration
-python -m pipeline preview  ep03_phantom_vibration            # cut sheet + lint, no render
-python -m pipeline produce  ep03_phantom_vibration
-python -m pipeline facts    ep03_phantom_vibration            # read every claim
-python -m pipeline facts    ep03_phantom_vibration --accept   # human attestation
-python -m pipeline review   ep03_phantom_vibration            # gate + package
-python -m pipeline approve  ep03_phantom_vibration --phrase "APPROVE YOUTUBE PRIVATE"
-python -m pipeline publish  ep03_phantom_vibration --platform youtube --dry-run
-python -m pipeline publish  ep03_phantom_vibration --platform youtube
+python -m pipeline auth drive
+python -m pipeline ingest <episode_id> --folder-id <render-folder-id> \
+  --expect-sha256 <approved-video-sha256> --dry-run
 ```
+
+After reviewing the plan, rerun without `--dry-run`, then complete Curio's
+separate QC and fact review before the normal review, approval and private
+publish commands. Arena's render report is not Curio QC or fact approval.
 
 ## State machine
 
@@ -113,7 +147,7 @@ Offline, pure, no bypass flag:
 3. The narration engine is allowed by `brand/voice_policy.json`. Edge-TTS is
    blocked outright — the studio's own release decision says
    `approved_for_publish: false`.
-4. Studio QC report says `PASS`.
+4. Curio's own QC report says `PASS`; Arena's report is external evidence only.
 5. A human has accepted the fact review claims.
 6. Sources exist and every source is on the topic sheet row.
 7. Title, description and tags are present; title ≤ 100 (warn > 70).
@@ -123,20 +157,6 @@ Offline, pure, no bypass flag:
 
 Then approval additionally requires the exact phrase, and Instagram additionally
 requires a prior YouTube-private publish.
-
-## Before a render
-
-```bash
-python -m pipeline preview <id>
-```
-
-Compiles the studio's scene plan without rendering, then lints it: template
-boilerplate, duplicated words, 1.5–3.5 s beats, 1–3 word captions, ≤2 mascot
-scenes, a Curiosity Reveal, and sources in the script.
-
-The studio's fallback planner fails this lint by design — it produces lines like
-"At first glance it looks simple" and a literal "why why". A blocked preview is
-never rendered.
 
 ## Safety properties
 
@@ -166,7 +186,7 @@ palette. A render built on it would have been off-brand.
 python3 -m pytest tests -q
 ```
 
-55 tests, hermetic: synthetic 1080×1920 media, a fake studio root, a temp topic
+148 tests, hermetic: synthetic 1080×1920 media, a fake studio root, a temp topic
 sheet, and a temp ledger. No network, no real credentials, no writes outside
 `tmp`.
 
@@ -176,8 +196,7 @@ Episode 3 only (`ep03_phantom_vibration`), YouTube private only. Instagram stays
 locked until that result has been reviewed. Public is a separate, later
 approval.
 
-## Legacy
+## Historical artifacts
 
-The Arena-over-GitHub handoff and the old `uploader/publish.py` are retired.
-Rendering is local now. `episodes/*/arena_handoff.md` is kept for history and is
-not read by anything.
+The old `uploader/publish.py` is retired. `episodes/*/arena_handoff.md` is
+kept for history and is not read by anything.

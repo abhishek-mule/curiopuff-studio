@@ -69,7 +69,9 @@ and get it agreed. Do not write an adapter that quietly tolerates both.
 
 ## P1 — Drive root, one direction only
 
-- `incoming/` is a **read-only mirror**. Curio never writes to Drive, ever.
+- `incoming/` is a **read-only mirror**. Curio's separate outbound narration
+  uploader writes only accepted WAV/provenance to a dedicated folder, never
+  into `incoming/` or the render-return folder.
 - Add `.gitignore` entries for `incoming/` (binaries, never committed).
 - Implement `pipeline/drive.py` with `pull(source, dest)` that shells out to
   `rclone copy --include ...` and returns the file list. No HTTP client, no

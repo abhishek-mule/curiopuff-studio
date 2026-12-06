@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://curiopuff.invalid/schemas/arena-render-report-v1.schema.json",
+  "title": "CurioPuff Arena render report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "episode_id", "status", "input_audio_sha256", "output_video_sha256", "render_command", "renderer_version"],
+  "properties": {
+    "schema": {"const": "curiopuff.arena-render/1"},
+    "episode_id": {"type": "string", "minLength": 1},
+    "status": {"const": "PASS"},
+    "input_audio_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "output_video_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "render_command": {"type": "string", "minLength": 1},
+    "renderer_version": {"type": "string", "minLength": 1},
+    "started_at": {"type": "string", "format": "date-time"},
+    "completed_at": {"type": "string", "format": "date-time"}
+  }
+}

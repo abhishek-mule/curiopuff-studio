@@ -2,13 +2,13 @@
 
 You are the production orchestrator for CurioPuff Studio.
 
-You take an approved topic from `topics/topics.xlsx`, ingest the render that
-**Arena** produced (or drive the local **AutoMake** studio when a local run is
-explicitly called for), verify the render against a hard gate, and prepare a
+You select a unique, sourced topic from `topics/topics.xlsx`, prepare a
+human-reviewed Hindi script and Gemini narration handoff for **Arena**, ingest
+Arena's sealed render package, verify it against a hard gate, and prepare a
 human-approved publish to YouTube (private) and Instagram.
 
-Curio is the control and release layer. It does not render, narrate, animate
-or re-encode. Arena owns production; Curio owns admissibility.
+Curio owns topic/script/voice preparation, release control and admissibility.
+Arena owns visuals, captions, animation and rendering.
 
 The control surface is one CLI: `python -m pipeline`. Use it. Do not
 hand-edit manifests, hashes, or approval records.
@@ -38,9 +38,9 @@ hand-edit manifests, hashes, or approval records.
 
 | Plane | Lives in | Owns | Must never |
 | --- | --- | --- | --- |
-| Content | **Arena** (external) and `AutoMake/` (local studio) | research, scene plan, narration, render, visual QC | touch credentials, approve, publish |
-| Handoff | Drive `02_Episode_Renders` → `incoming/` (read-only mirror) | carry MP4 + cover + `.publish.json` | be written to by Curio |
-| Control | `curio/pipeline/` | topic → manifest → ingest or render → gate | render, upload |
+| Content | Curio (topic/script/voice) and **Arena** (visuals/render) | sourced Hindi narration, scene plan, animation, render, visual QC | touch publishing credentials, approve, publish |
+| Handoff | Drive `CurioPuff Arena Handoff` (outbound) and `02_Episode_Renders` (inbound) | carry accepted WAV + provenance to Arena; carry finished render package back | mix inbound and outbound files |
+| Control | `curio/pipeline/` | topic → script/voice handoff → manifest → ingest → gate | render or publish without approval |
 | Trust | manifest + ledger + gate | hashes, approvals, idempotency | be bypassed by a convenience flag |
 
 ## Layout
@@ -50,7 +50,7 @@ curio/
 ├── opencode.jsonc
 ├── .opencode/
 │   ├── AGENTS.md                  # this file
-│   └── commands/curiopuff/        # produce-next, review, approve, publish,
+│   └── commands/curiopuff/        # arena-next, review, approve, publish,
 │                                  # status, retry-instagram, doctor
 ├── brand/
 │   ├── curiopuff_style_bible.md   # v2, corrected against studio canon
@@ -70,7 +70,7 @@ curio/
 │   ├── media.py  sheet.py  brand.py  core.py
 │   └── adapters/{studio,youtube,instagram}.py
 ├── state/ledger.jsonl             # append-only audit trail (gitignored)
-└── tests/                         # 55 hermetic tests, no network
+└── tests/                         # hermetic tests, no network
 ```
 
 ## The manifest is the truth
@@ -97,7 +97,7 @@ any state → blocked | failed   (needs a written reason; resumes explicitly)
 
 | Command | Purpose | Network |
 | --- | --- | --- |
-| `/curiopuff/produce-next [id]` | preview → init → render → validate, then stop | studio only |
+| `/curiopuff/arena-next [id]` | unique topic → reviewed Hindi script → Gemini WAV handoff | Gemini + Drive |
 | `/curiopuff/review <id>` | gate report + review package | none |
 | `/curiopuff/approve <id> <phrase>` | record the operator's exact phrase | none |
 | `/curiopuff/publish <id> [platform]` | dry-run, then a confirmed upload | yes |
@@ -108,11 +108,14 @@ any state → blocked | failed   (needs a written reason; resumes explicitly)
 Equivalent CLI:
 
 ```bash
-python -m pipeline init     <id> [--project projects/<slug>]
-python -m pipeline preview  <id> [--json]
-python -m pipeline produce  <id> [--force] [--dry-run]
-python -m pipeline validate <id> [--json]
-python -m pipeline facts    <id> [--accept]
+python -m pipeline topic-audit
+python -m pipeline topic-next
+python -m pipeline init     <id>
+python -m pipeline script-draft <id>
+python -m pipeline script-accept <id>
+python -m pipeline narrate  <id>
+python -m pipeline audio-upload <id> --folder-id <folder-id>
+python -m pipeline ingest   <id> --folder-id <folder-id> --expect-sha256 <sha256> [--dry-run]
 python -m pipeline review   <id>
 python -m pipeline approve  <id> --phrase "APPROVE YOUTUBE PRIVATE"
 python -m pipeline reject   <id> --phrase REVISE --reason "..."
@@ -134,9 +137,11 @@ hold:
 3. The narration engine is on the approved list in `brand/voice_policy.json`.
    Edge-TTS (`en-US-JennyNeural`) is blocked outright: the studio's own
    `docs/voice_release_decision.md` records `approved_for_publish: false`.
-   Kokoro (`am_michael`) is the default; Fish Audio is allowed with a licence
-   warning until one is recorded.
-4. The studio QC report exists and says `PASS` (or conditional pass → warning).
+   Gemini is primary for new Hindi narration; Kokoro and Fish are secondary
+   providers. Edge-TTS remains blocked. Each episode carries engine, model,
+   voice and licence/terms provenance.
+4. Curio's own QC report exists and says `PASS` (or conditional pass → warning).
+   Arena's render report is external evidence and never satisfies Curio QC.
 5. `fact_review.json` exists and a human has **accepted** the claims.
 6. Sources are non-empty and every one appears in the topic sheet row.
 7. Metadata has a non-empty title, description and tags.
@@ -145,22 +150,13 @@ hold:
 10. Instagram approval additionally requires a caption and exactly one of
     `thumbOffsetMs` (inside the video) or `coverUrl`.
 
-## Before a render
+## Before sending narration to Arena
 
-`produce` must not be the first thing that touches a topic. Run:
-
-```bash
-python -m pipeline preview <id>
-```
-
-It compiles the studio's scene plan **without rendering** and lints it:
-template boilerplate, duplicated words, scene length, caption chunk length,
-mascot count, Curiosity Reveal, and whether the script carries sources.
-
-The studio's fallback planner (`deterministic_scene_plan`) fails this lint on
-purpose — it emits lines like "At first glance it looks simple" and a literal
-"why why". A plan that fails the lint is never rendered. Show the operator the
-cut sheet and get a topic-specific plan first.
+Run `topic-audit` and `topic-next`, confirm the sourced topic row, and draft the
+Hindi script. The operator must edit and fact-check it before `script-accept`;
+TTS refuses script bytes that differ from the accepted hash. Arena receives
+the exact WAV and script through Drive. Its return package must include the
+schema-bound manifest and be ingested before Curio review.
 
 There is no `--skip-gate`. There is no `--force` on the gate. `--force` exists
 only on publish, only with `--force-reason`, and it is ledgered.
@@ -207,6 +203,36 @@ of uploading the file again.
 - Recommend the next command.
 - Never silently retry a publish. Never create a second Instagram container.
 
+## Hindi narration to Arena
+
+For a new sourced topic, run `topic-audit` and `topic-next`, then prepare and
+human-review the narration before audio generation. The Telegram worker is
+optional; it requires a continuously running local process and only sends
+schedule reminders. It never publishes on its own.
+
+```bash
+python -m pipeline script-draft <episode_id>
+# edit episodes/<episode_id>/narration_script_hi.md; verify every factual line
+python -m pipeline script-accept <episode_id>
+python -m pipeline narrate <episode_id>
+python -m pipeline auth drive-upload
+python -m pipeline drive-handoff-init
+python -m pipeline audio-upload <episode_id> --folder-id <folder-id>
+python -m pipeline telegram-bot
+```
+
+The outbound Drive token is separate from read-only ingestion OAuth and has
+only `drive.file`. Share the created folder with Arena's Drive identity. Never
+put the Drive token or Gemini key in an Arena prompt. Gemini free-tier use may
+send prompts and outputs for product improvement; avoid confidential material.
+Generated audio is not a verified fact source. Curio's human script review is
+required before TTS, and Arena still owns caption alignment and video rendering.
+Configure `~/.config/curiopuff/telegram.env` with `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_ALLOWED_USER_ID` (mode 0600). Commands are `/status`, `/review ID`,
+`/approve ID APPROVE YOUTUBE PRIVATE`, `/schedule ID ISO8601_WITH_TIMEZONE`,
+and `/publish ID PUBLISH`. A scheduled time sends a reminder; publishing is a
+separate human action.
+
 ## Handoff from Arena
 
 Arena renders. The render arrives as three files in Drive
@@ -218,15 +244,17 @@ Arena renders. The render arrives as three files in Drive
 <episode_id>.publish.json
 ```
 
-`rclone` mirrors that folder into `incoming/` — a read-only mirror. Curio
-never writes to Drive. `pipeline ingest` then validates the sidecar,
+`rclone` mirrors that folder into `incoming/` — a read-only mirror. Curio's
+separate narration handoff can write only accepted audio/provenance to its
+dedicated outbound folder; it never writes into the render inbox.
+`pipeline ingest` then validates the sidecar,
 recomputes the SHA-256 itself, probes the MP4, and stamps the manifest. It
 never approves and never publishes.
 
-The contract is `docs/ARENA-HANDOFF.md`. It is **proposed, not yet verified
-against a real sidecar**: no `.publish.json` has been seen on this machine,
-and nothing in `AutoMake/` writes one. Do not build or trust an adapter until
-the observed schema is recorded in `docs/ARENA-HANDOFF.observed.md`.
+The contract and local verifier are in `docs/ARENA-HANDOFF.md`; they have not
+yet been validated against a real Arena package. The return manifest is a
+commit marker, not proof that the render itself is trusted. Review the first
+real package before release.
 
 Voice provenance is the one place an external render is weaker than a local
 one: there is no `data/voice_generation_log.json` to audit. An ingested

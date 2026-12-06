@@ -46,9 +46,14 @@ ALL_STATES = (
 )
 
 #: Forward-only edges. An episode can only ever move down this graph.
+#:
+#: ``briefed -> rendered`` is the *ingest* edge: an externally rendered
+#: package (Arena -> Drive) arrives complete, so there is no local
+#: ``rendering`` step to record. It is one edge, not a shortcut around the
+#: gate: ``rendered`` still has to earn ``validated``.
 TRANSITIONS: dict[str, frozenset[str]] = {
     PLANNED:      frozenset({BRIEFED}),
-    BRIEFED:      frozenset({RENDERING}),
+    BRIEFED:      frozenset({RENDERING, RENDERED}),
     RENDERING:    frozenset({RENDERED}),
     RENDERED:     frozenset({VALIDATED}),
     VALIDATED:    frozenset({REVIEW_READY}),

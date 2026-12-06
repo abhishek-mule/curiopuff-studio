@@ -180,3 +180,55 @@ def summary(report: dict[str, Any]) -> str:
     voice = report.get("voice") or "?"
     license_ = report.get("license") or "licence not recorded"
     return f"{engine} / {voice} ({license_})"
+
+
+# --------------------------------------------------------------------------
+# Externally rendered narration (declared, not audited)
+# --------------------------------------------------------------------------
+
+#: The complete set of fields an external renderer must declare. This is the
+#: contract in ``docs/ARENA-HANDOFF.md``. Nothing else is inferred: a package
+#: that does not state these three facts cannot be assessed, and the gate
+#: blocks rather than assuming a narrator.
+DECLARED_FIELDS = ("engine", "voice", "license")
+
+
+def read_declared(path: Path) -> dict[str, Any]:
+    """Read ``narration_provenance.json`` from an ingested package.
+
+    Accepted shapes, both explicit and documented::
+
+        {"engine": "kokoro", "voice": "am_michael", "license": "apache-2.0"}
+        {"voice": {"engine": "kokoro", "voice": "am_michael", "license": "apache-2.0"}}
+
+    A file that does not declare all three fails closed and names the fields
+    it *did* find, so the operator can fix the producer instead of guessing.
+    """
+    if not path.exists():
+        raise PipelineError(
+            f"Narration provenance not found at {path}.",
+            hint="Ingest the package again; do not hand-write provenance.",
+        )
+    data = load_json(path, {}) or {}
+    if not isinstance(data, dict):
+        raise PipelineError(f"{path.name} is not a JSON object.")
+    nested = data.get("voice")
+    block = nested if isinstance(nested, dict) else data
+    missing = [f for f in DECLARED_FIELDS if not str(block.get(f) or "").strip()]
+    if missing:
+        raise PipelineError(
+            f"{path.name} does not declare {', '.join(missing)}.",
+            hint="Observed top-level keys: "
+                 + (", ".join(sorted(data.keys())) or "(none)")
+                 + ". Provenance is never inferred.",
+        )
+    record = {
+        "engine": _norm(block.get("engine")),
+        "model": block.get("model"),
+        "voice": block.get("voice"),
+        "license": _norm(block.get("license")),
+        "source": str(path),
+        "provenance": "declared",
+    }
+    record["sha256"] = sha256_json({k: v for k, v in record.items() if k != "sha256"})
+    return record
