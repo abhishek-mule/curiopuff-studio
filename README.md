@@ -3,6 +3,65 @@
 Arena-first episode production. One sourced topic in, reviewed Hindi script,
 Gemini narration handoff, Arena render, one gated, human-approved publish out.
 
+flowchart LR
+    subgraph Inputs
+        Q[topics.xlsx]
+        B[Episode Brief]
+        S[Reviewed Hindi Script]
+        BA[Brand Assets]
+    end
+
+    subgraph ControlPlane["Curio Control Plane"]
+        CLI[Python CLI]
+        MAN[Episode Manifest]
+        STATE[State Machine]
+        GATE[Offline Gate]
+        LEDGER[Append-only Ledger]
+        SHEET[Topic Sheet Adapter]
+        TELE[Telegram Approval Worker]
+    end
+
+    subgraph Narration
+        GEM[Gemini Script Draft]
+        TTS[Gemini TTS]
+        AUDIO[WAV + Provenance]
+    end
+
+    subgraph DriveHandoff
+        DRIVEUP[Drive Upload]
+        HANDOFF[Arena Handoff Folder]
+        DRIVEDOWN[Read-only Drive Ingest]
+    end
+
+    subgraph Production
+        ARENA[Arena Renderer]
+        QC[External Render Report]
+    end
+
+    subgraph Publishing
+        YT[YouTube Adapter]
+        IG[Instagram Adapter]
+    end
+
+    Q --> CLI
+    B --> CLI
+    CLI --> MAN
+    CLI --> STATE
+    CLI --> GATE
+    CLI --> LEDGER
+    CLI --> SHEET
+
+    CLI --> GEM --> S
+    S --> TTS --> AUDIO
+    BA --> HANDOFF
+    AUDIO --> DRIVEUP --> HANDOFF
+    HANDOFF --> ARENA
+    ARENA --> QC --> DRIVEDOWN
+    DRIVEDOWN --> GATE
+    GATE -->|Approved| YT
+    GATE -->|Approved after YouTube| IG
+    TELE --> CLI
+    
 ```text
 topics.xlsx → Hindi script → Gemini voice → Drive → Arena render
             → hard gate → YOUR REVIEW
